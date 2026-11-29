@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { OpenMeteoProvider } from "@/lib/providers/openmeteo";
+import { logServerEvent } from "@/lib/providers/http";
 import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
+import { toErrorMessage } from "@/lib/security/api-schemas";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const geocoder = new OpenMeteoProvider();
@@ -37,7 +39,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ results: remoteMatches, source: "open-meteo-geocoding" });
     }
     return NextResponse.json({ results: localMatches, source: "curated-fallback" });
-  } catch {
+  } catch (err) {
+    logServerEvent("warn", "geocode_fallback_curated", {
+      error: toErrorMessage(err, "Geocode error"),
+    });
     return NextResponse.json({ results: localMatches, source: "curated-fallback" });
   }
 }

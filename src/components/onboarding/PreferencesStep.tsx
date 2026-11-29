@@ -41,22 +41,28 @@ export function PreferencesStep({
     <div className="mt-5 space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-xs font-semibold text-slate-700">Preferred Language</label>
+          <label htmlFor="pref-language" className="block text-xs font-semibold text-slate-700">
+            Preferred Language
+          </label>
           <select
+            id="pref-language"
             value={language}
             onChange={(e) => setLanguage(e.target.value as "en" | "hi")}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <option value="en">English</option>
             <option value="hi">हिंदी (Hindi)</option>
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-700">Solution Budget Focus</label>
+          <label htmlFor="pref-budget" className="block text-xs font-semibold text-slate-700">
+            Solution Budget Focus
+          </label>
           <select
+            id="pref-budget"
             value={budget}
             onChange={(e) => setBudget(e.target.value as BudgetPreference)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <option value="free_only">Free solutions only</option>
             <option value="low_cost">Low-cost practical solutions</option>
@@ -65,13 +71,16 @@ export function PreferencesStep({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-700">Work-From-Home Flexibility</label>
+          <label htmlFor="pref-wfh" className="block text-xs font-semibold text-slate-700">
+            Work-From-Home Flexibility
+          </label>
           <select
+            id="pref-wfh"
             value={wfhFlexibility}
             onChange={(e) =>
               setWfhFlexibility(e.target.value as "none" | "occasional" | "hybrid" | "full")
             }
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <option value="none">No WFH option</option>
             <option value="occasional">Occasional on severe smog days</option>
@@ -79,31 +88,36 @@ export function PreferencesStep({
             <option value="full">Fully remote</option>
           </select>
         </div>
-        <div className="flex flex-col justify-end gap-2">
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+        <fieldset className="flex flex-col justify-end gap-2">
+          <legend className="sr-only">Transport and readability preferences</legend>
+          <label htmlFor="pref-public-transport" className="flex items-center gap-2 text-sm text-slate-700">
             <input
+              id="pref-public-transport"
               type="checkbox"
               checked={willingPublicTransport}
               onChange={(e) => setWillingPublicTransport(e.target.checked)}
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
             />
             Open to Metro / Bus / Carpooling
           </label>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label htmlFor="pref-large-text" className="flex items-center gap-2 text-sm text-slate-700">
             <input
+              id="pref-large-text"
               type="checkbox"
               checked={largeTextMode}
               onChange={(e) => setLargeTextMode(e.target.checked)}
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
             />
             Enable larger text for easier reading
           </label>
-        </div>
+        </fieldset>
       </div>
 
       <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
-        <p className="font-semibold flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-teal-700" />
+        <h3 className="font-semibold flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-teal-700" aria-hidden="true" />
           Your Household Intelligence Summary
-        </p>
+        </h3>
         <p className="mt-1">{generateHouseholdSummaryText(members)}</p>
         <p className="mt-1 text-xs text-teal-800">
           Location: {location.city}, {location.state} • Cooking: {cookingFuel.toUpperCase()}

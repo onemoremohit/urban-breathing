@@ -1,28 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import type { AirQualityBundle, HouseholdProfile } from "@/types/domain";
 import { buildDeterministicDailyPlan } from "@/lib/engine/planner";
 import { enhanceDailyPlanWithGemini } from "@/lib/ai/gemini-service";
+import { logServerEvent } from "@/lib/providers/http";
+import {
+  AirQualityBundleSchema,
+  HouseholdProfileSchema,
+  toErrorMessage,
+} from "@/lib/security/api-schemas";
 import { checkRateLimit, getClientIp, isPayloadTooLarge } from "@/lib/security/rate-limit";
 
 /** Zod schema for validating incoming plan generation payloads. */
 const PlanRequestSchema = z.object({
-  profile: z.object({
-    location: z.object({
-      city: z.string().min(1).max(100),
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
-    }).passthrough(),
-    members: z.array(z.object({
-      id: z.string(),
-      label: z.string(),
-      ageGroup: z.string(),
-      role: z.string(),
-    }).passthrough()).max(15),
-  }).passthrough(),
-  airQuality: z.object({
-    observation: z.object({ aqi: z.number().nullable() }).passthrough(),
-  }).passthrough(),
+  profile: HouseholdProfileSchema,
+  airQuality: AirQualityBundleSchema,
   useAi: z.boolean().optional().default(true),
 });
 
@@ -45,24 +36,25 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
+    const body: unknown = await req.json();
     const parsed = PlanRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid plan request payload" }, { status: 400 });
     }
 
-    const profile = parsed.data.profile as unknown as HouseholdProfile;
-    const airQuality = parsed.data.airQuality as unknown as AirQualityBundle;
-
+    const { profile, airQuality, useAi } = parsed.data;
     const deterministicPlan = buildDeterministicDailyPlan(profile, airQuality);
 
-    if (!parsed.data.useAi) {
+    if (!useAi) {
       return NextResponse.json(deterministicPlan);
     }
 
     const enhancedPlan = await enhanceDailyPlanWithGemini(profile, airQuality, deterministicPlan);
     return NextResponse.json(enhancedPlan);
-  } catch {
+  } catch (err) {
+    logServerEvent("error", "plan_route_error", {
+      error: toErrorMessage(err, "Plan generation error"),
+    });
     return NextResponse.json({ error: "Failed to generate daily plan safely." }, { status: 500 });
   }
 }

@@ -1,52 +1,31 @@
 import { z } from "zod";
-import type { LocationProfile, PollutantMap, PollutantReading } from "@/types/domain";
+import type { LocationProfile } from "@/types/domain";
 import { calculateOfficialCPCBAqi } from "@/lib/engine/aqi";
 import type { ProviderFetchResult } from "@/lib/providers/cpcb";
-import { fetchJsonWithTimeout, haversineDistanceKm, logServerEvent } from "@/lib/providers/http";
+import { fetchJsonWithTimeout, logServerEvent } from "@/lib/providers/http";
+import {
+  aggregateOpenAQStationForCPCB,
+  CRITERIA_PARAMS,
+  type HourlySensorInput,
+  MAX_OPENAQ_DISTANCE_KM,
+  MAX_OPENAQ_RADIUS_METERS,
+  OpenAQLocationsSchema,
+  selectRelevantOpenAQStation,
+} from "@/lib/providers/openaq-aggregator";
 
-export const MAX_OPENAQ_DISTANCE_KM = 25;
-const MAX_OPENAQ_RADIUS_METERS = MAX_OPENAQ_DISTANCE_KM * 1000;
-const WITHIN_CITY_THRESHOLD_KM = 12;
+export {
+  aggregateOpenAQStationForCPCB,
+  type HourlySensorInput,
+  MAX_OPENAQ_DISTANCE_KM,
+  type OpenAQLocationItem,
+  OpenAQLocationsSchema,
+  selectRelevantOpenAQStation,
+} from "@/lib/providers/openaq-aggregator";
 
-export const OpenAQLocationsSchema = z.object({
-  results: z
-    .array(
-      z.object({
-        id: z.number(),
-        name: z.string().nullable().optional(),
-        locality: z.string().nullable().optional(),
-        datetimeLast: z
-          .object({
-            utc: z.string().optional(),
-            local: z.string().optional(),
-          })
-          .nullable()
-          .optional(),
-        coordinates: z
-          .object({
-            latitude: z.number(),
-            longitude: z.number(),
-          })
-          .optional(),
-        sensors: z
-          .array(
-            z.object({
-              id: z.number(),
-              name: z.string().optional(),
-              parameter: z.object({
-                id: z.number(),
-                name: z.string(),
-                units: z.string(),
-              }),
-            })
-          )
-          .optional(),
-      })
-    )
-    .optional(),
-});
-
-export type OpenAQLocationItem = NonNullable<z.infer<typeof OpenAQLocationsSchema>["results"]>[number];
+const SENSOR_STALE_CUTOFF_HOURS = 48;
+const HOURLY_LOOKBACK_HOURS = 25;
+const OPENAQ_TIMEOUT_MS = 10000;
+const OPENAQ_HOURS_TIMEOUT_MS = 8000;
 
 const OpenAQLatestSchema = z.object({
   results: z
@@ -81,139 +60,11 @@ const OpenAQHoursSchema = z.object({
     .optional(),
 });
 
-const CRITERIA_PARAMS = new Set(["pm25", "pm10", "no2", "so2", "co", "o3", "nh3"]);
-const HOURS_8_PARAMS = new Set(["co", "o3"]);
-
 /**
- * Selects the most geographically relevant & active OpenAQ station within MAX_OPENAQ_DISTANCE_KM.
- * Rejects stations without valid coordinates or beyond MAX_OPENAQ_DISTANCE_KM.
+ * Fetches live ambient monitor data from OpenAQ v3 within 25 km,
+ * aggregates hourly measurements for CPCB 24h/8h methodology compliance,
+ * and falls back to raw pollutant concentrations if requirements are unmet.
  */
-export function selectRelevantOpenAQStation(
-  locations: OpenAQLocationItem[],
-  target: LocationProfile,
-  nowMs: number = Date.now()
-): { station: OpenAQLocationItem; distanceKm: number; localityScope: "within_city" | "nearest_regional" } | null {
-  const recentCutoffMs = nowMs - 72 * 3600 * 1000;
-
-  const withDistance = locations
-    .filter(
-      (loc) =>
-        loc.coordinates &&
-        Number.isFinite(loc.coordinates.latitude) &&
-        Number.isFinite(loc.coordinates.longitude)
-    )
-    .map((loc) => ({
-      station: loc,
-      distanceKm: haversineDistanceKm(
-        target.latitude,
-        target.longitude,
-        loc.coordinates!.latitude,
-        loc.coordinates!.longitude
-      ),
-      lastMs: loc.datetimeLast?.utc ? Date.parse(loc.datetimeLast.utc) : 0,
-      hasCriteriaPm: (loc.sensors ?? []).some((s) => {
-        const p = s.parameter.name.toLowerCase();
-        return p === "pm25" || p === "pm10";
-      }),
-      sensorCount: loc.sensors?.length ?? 0,
-    }))
-    .filter((item) => item.distanceKm <= MAX_OPENAQ_DISTANCE_KM);
-
-  if (withDistance.length === 0) {
-    return null;
-  }
-
-  withDistance.sort((a, b) => {
-    const aRecent = a.lastMs >= recentCutoffMs ? 1 : 0;
-    const bRecent = b.lastMs >= recentCutoffMs ? 1 : 0;
-    if (bRecent !== aRecent) return bRecent - aRecent;
-
-    const aInCity = a.distanceKm <= WITHIN_CITY_THRESHOLD_KM ? 1 : 0;
-    const bInCity = b.distanceKm <= WITHIN_CITY_THRESHOLD_KM ? 1 : 0;
-    if (bInCity !== aInCity) return bInCity - aInCity;
-
-    if (a.hasCriteriaPm !== b.hasCriteriaPm) return Number(b.hasCriteriaPm) - Number(a.hasCriteriaPm);
-    if (Math.abs(a.distanceKm - b.distanceKm) > 1.5) return a.distanceKm - b.distanceKm;
-    if (b.sensorCount !== a.sensorCount) return b.sensorCount - a.sensorCount;
-    return b.lastMs - a.lastMs;
-  });
-
-  const chosen = withDistance[0];
-  return {
-    station: chosen.station,
-    distanceKm: chosen.distanceKm,
-    localityScope: chosen.distanceKm <= WITHIN_CITY_THRESHOLD_KM ? "within_city" : "nearest_regional",
-  };
-}
-
-export interface HourlySensorInput {
-  parameter: string;
-  units: string;
-  latestValue: number | null;
-  latestTimestamp: string | null;
-  hourlyMeasurements: Array<{ value: number; timestampUtc: string; flagged?: boolean }>;
-}
-
-/**
- * Aggregates OpenAQ hourly sensor series into CPCB-compliant 24h (>=16 readings) or
- * 8h (>=6 readings) rolling averages within a compatible time window ending at referenceMs.
- * Never mixes incompatible timestamps or units, and never fabricates averages when sample count is insufficient.
- */
-export function aggregateOpenAQStationForCPCB(
-  sensors: HourlySensorInput[],
-  referenceIso: string | null
-): { pollutants: Partial<PollutantMap>; sufficientForCpcb: boolean } {
-  const refMs = referenceIso ? Date.parse(referenceIso) : NaN;
-  const pollutants: Partial<PollutantMap> = {};
-
-  for (const sensor of sensors) {
-    const key = sensor.parameter.toLowerCase();
-    if (!CRITERIA_PARAMS.has(key)) continue;
-
-    const is8hr = HOURS_8_PARAMS.has(key);
-    const windowHours = is8hr ? 8 : 24;
-    const minRequired = is8hr ? 6 : 16;
-    const windowStartMs = !Number.isNaN(refMs) ? refMs - windowHours * 3600 * 1000 : NaN;
-
-    const validInWindow = sensor.hourlyMeasurements.filter((m) => {
-      if (m.flagged || !Number.isFinite(m.value) || m.value < 0) return false;
-      if (Number.isNaN(refMs) || Number.isNaN(windowStartMs)) return true;
-      const t = Date.parse(m.timestampUtc);
-      return !Number.isNaN(t) && t >= windowStartMs && t <= refMs + 1800 * 1000;
-    });
-
-    let reading: PollutantReading;
-    if (validInWindow.length >= minRequired) {
-      const mean =
-        Math.round((validInWindow.reduce((sum, x) => sum + x.value, 0) / validInWindow.length) * 10) /
-        10;
-      reading = {
-        value: mean,
-        unit: sensor.units || "µg/m³",
-        averagingPeriod: `${windowHours}h rolling avg (${validInWindow.length}/${windowHours}h)`,
-        sampleCount: validInWindow.length,
-        windowHours,
-      };
-    } else {
-      reading = {
-        value: sensor.latestValue !== null ? Math.round(sensor.latestValue * 10) / 10 : null,
-        unit: sensor.units || "µg/m³",
-        averagingPeriod:
-          validInWindow.length > 0
-            ? `Latest point only (${validInWindow.length}/${windowHours}h — below CPCB ${minRequired}h min)`
-            : "Latest point reading (no 24h/8h average)",
-        sampleCount: validInWindow.length,
-        windowHours,
-      };
-    }
-
-    (pollutants as Record<string, PollutantReading>)[key] = reading;
-  }
-
-  const check = calculateOfficialCPCBAqi(pollutants, { requireAveragingValidation: true });
-  return { pollutants, sufficientForCpcb: check.aqi !== null };
-}
-
 export class OpenAQProvider {
   async fetchObservation(location: LocationProfile): Promise<ProviderFetchResult> {
     const apiKey = process.env.OPENAQ_API_KEY?.trim();
@@ -233,7 +84,7 @@ export class OpenAQProvider {
     try {
       const locUrl = `https://api.openaq.org/v3/locations?coordinates=${location.latitude},${location.longitude}&radius=${MAX_OPENAQ_RADIUS_METERS}&limit=100`;
       const locRaw = await fetchJsonWithTimeout<unknown>(locUrl, {
-        timeoutMs: 10000,
+        timeoutMs: OPENAQ_TIMEOUT_MS,
         retries: 1,
         headers: { "X-API-Key": apiKey },
       });
@@ -269,7 +120,7 @@ export class OpenAQProvider {
       const { station, distanceKm, localityScope } = selected;
       const latestUrl = `https://api.openaq.org/v3/locations/${station.id}/latest`;
       const latestRaw = await fetchJsonWithTimeout<unknown>(latestUrl, {
-        timeoutMs: 10000,
+        timeoutMs: OPENAQ_TIMEOUT_MS,
         retries: 1,
         headers: { "X-API-Key": apiKey },
       });
@@ -296,9 +147,8 @@ export class OpenAQProvider {
         .map((r) => (r.datetime?.utc ? Date.parse(r.datetime.utc) : NaN))
         .filter((n) => !Number.isNaN(n));
       const maxTsMs = timestampsMs.length > 0 ? Math.max(...timestampsMs) : 0;
-      const sensorCutoffMs = maxTsMs > 0 ? maxTsMs - 48 * 3600 * 1000 : 0;
+      const sensorCutoffMs = maxTsMs > 0 ? maxTsMs - SENSOR_STALE_CUTOFF_HOURS * 3600 * 1000 : 0;
 
-      // Deduplicate active criteria sensors per parameter (prefer µg/m³ / mg/m³ units)
       const activeByParam = new Map<
         string,
         { sensorId: number; name: string; units: string; latestValue: number | null; latestTs: string | null }
@@ -337,18 +187,16 @@ export class OpenAQProvider {
         }
       }
 
-      // Fetch 25-hour hourly measurement history for active criteria sensors at this same station
       const refIso = latestIso ?? station.datetimeLast?.utc ?? null;
       const refMs = refIso ? Date.parse(refIso) : Date.now();
-      const fromIso = new Date(refMs - 25 * 3600 * 1000).toISOString();
+      const fromIso = new Date(refMs - HOURLY_LOOKBACK_HOURS * 3600 * 1000).toISOString();
 
-      const sensorList = [...activeByParam.values()];
       const hourlyResults = await Promise.all(
-        sensorList.map(async (s): Promise<HourlySensorInput> => {
+        [...activeByParam.values()].map(async (s): Promise<HourlySensorInput> => {
           try {
             const hUrl = `https://api.openaq.org/v3/sensors/${s.sensorId}/hours?datetime_from=${encodeURIComponent(fromIso)}&limit=30`;
             const rawHours = await fetchJsonWithTimeout<unknown>(hUrl, {
-              timeoutMs: 8000,
+              timeoutMs: OPENAQ_HOURS_TIMEOUT_MS,
               retries: 0,
               headers: { "X-API-Key": apiKey },
             });
@@ -373,7 +221,11 @@ export class OpenAQProvider {
               latestTimestamp: s.latestTs,
               hourlyMeasurements,
             };
-          } catch {
+          } catch (err) {
+            logServerEvent("warn", "openaq_sensor_hours_failed", {
+              sensorId: s.sensorId,
+              error: err instanceof Error ? err.message : "Unknown sensor hours error",
+            });
             return {
               parameter: s.name,
               units: s.units,

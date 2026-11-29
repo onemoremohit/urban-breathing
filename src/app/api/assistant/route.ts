@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import type { AirQualityBundle, HouseholdProfile, LanguageCode } from "@/types/domain";
 import { askUrbanBreathingAssistant } from "@/lib/ai/gemini-service";
+import { logServerEvent } from "@/lib/providers/http";
+import {
+  AirQualityBundleSchema,
+  HouseholdProfileSchema,
+  toErrorMessage,
+} from "@/lib/security/api-schemas";
 import { checkRateLimit, getClientIp, isPayloadTooLarge } from "@/lib/security/rate-limit";
 
 /** Zod schema for validating incoming assistant request payloads. */
@@ -17,23 +22,8 @@ const AssistantRequestSchema = z.object({
     .max(12)
     .optional()
     .default([]),
-  profile: z.object({
-    location: z.object({
-      city: z.string().min(1).max(100),
-      state: z.string().max(100).optional(),
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
-    }).passthrough(),
-    members: z.array(z.object({
-      id: z.string(),
-      label: z.string(),
-      ageGroup: z.string(),
-      role: z.string(),
-    }).passthrough()).max(15),
-  }).passthrough(),
-  airQuality: z.object({
-    observation: z.object({ aqi: z.number().nullable() }).passthrough(),
-  }).passthrough(),
+  profile: HouseholdProfileSchema,
+  airQuality: AirQualityBundleSchema,
   language: z.enum(["en", "hi"]).optional().default("en"),
 });
 
@@ -56,7 +46,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
+    const body: unknown = await req.json();
     const parsed = AssistantRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid assistant payload" }, { status: 400 });
@@ -65,13 +55,16 @@ export async function POST(req: NextRequest) {
     const result = await askUrbanBreathingAssistant({
       question: parsed.data.question,
       history: parsed.data.history,
-      profile: parsed.data.profile as unknown as HouseholdProfile,
-      airQuality: parsed.data.airQuality as unknown as AirQualityBundle,
-      language: parsed.data.language as LanguageCode,
+      profile: parsed.data.profile,
+      airQuality: parsed.data.airQuality,
+      language: parsed.data.language,
     });
 
     return NextResponse.json(result);
-  } catch {
+  } catch (err) {
+    logServerEvent("error", "assistant_route_error", {
+      error: toErrorMessage(err, "Assistant error"),
+    });
     return NextResponse.json({ error: "Assistant request failed safely." }, { status: 500 });
   }
 }

@@ -24,35 +24,41 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
         const isWorker = m.role === "working_professional" || m.role === "parent";
 
         return (
-          <div key={m.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
-            <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <Users className="h-4 w-4 text-teal-700" />
+          <fieldset key={m.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
+            <legend className="flex items-center gap-2 px-1 font-semibold text-slate-900">
+              <Users className="h-4 w-4 text-teal-700" aria-hidden="true" />
               <span>{m.label}</span>
-            </div>
+            </legend>
 
             {isChild && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">School Timings</label>
+                  <label htmlFor={`school-timing-${m.id}`} className="block text-xs font-medium text-slate-700">
+                    School Timings
+                  </label>
                   <input
+                    id={`school-timing-${m.id}`}
                     type="text"
                     value={m.routine.schoolTiming ?? "07:45-14:00"}
                     onChange={(e) =>
                       onUpdateMember(m.id, { routine: { ...m.routine, schoolTiming: e.target.value } })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">School Transport</label>
+                  <label htmlFor={`school-transport-${m.id}`} className="block text-xs font-medium text-slate-700">
+                    School Transport
+                  </label>
                   <select
+                    id={`school-transport-${m.id}`}
                     value={m.routine.schoolTransport ?? "school_bus"}
                     onChange={(e) =>
                       onUpdateMember(m.id, {
                         routine: { ...m.routine, schoolTransport: e.target.value as TransportMode },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   >
                     <option value="school_bus">School Bus</option>
                     <option value="carpool">Shared Carpool</option>
@@ -62,8 +68,11 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Outdoor Play Window</label>
+                  <label htmlFor={`play-window-${m.id}`} className="block text-xs font-medium text-slate-700">
+                    Outdoor Play Window
+                  </label>
                   <input
+                    id={`play-window-${m.id}`}
                     type="text"
                     value={m.routine.outdoorPlayTime ?? "17:00-18:15"}
                     onChange={(e) =>
@@ -71,7 +80,7 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                         routine: { ...m.routine, outdoorPlayTime: e.target.value },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
               </div>
@@ -80,8 +89,11 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
             {isSenior && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Morning Walk Time</label>
+                  <label htmlFor={`walk-time-${m.id}`} className="block text-xs font-medium text-slate-700">
+                    Morning Walk Time
+                  </label>
                   <input
+                    id={`walk-time-${m.id}`}
                     type="text"
                     value={m.routine.morningWalkTime ?? "06:30"}
                     onChange={(e) =>
@@ -89,14 +101,15 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                         routine: { ...m.routine, morningWalkTime: e.target.value },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label htmlFor={`hours-indoors-${m.id}`} className="block text-xs font-medium text-slate-700">
                     Typical Hours Indoors / Day
                   </label>
                   <input
+                    id={`hours-indoors-${m.id}`}
                     type="number"
                     min={1}
                     max={24}
@@ -106,12 +119,16 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                         routine: { ...m.routine, typicalHoursIndoors: Number(e.target.value) },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
                 <div className="flex items-center pt-5">
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor={`natural-vent-${m.id}`}
+                    className="flex items-center gap-2 text-xs font-medium text-slate-700"
+                  >
                     <input
+                      id={`natural-vent-${m.id}`}
                       type="checkbox"
                       checked={m.routine.prefersNaturalVentilation ?? true}
                       onChange={(e) =>
@@ -119,6 +136,7 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                           routine: { ...m.routine, prefersNaturalVentilation: e.target.checked },
                         })
                       }
+                      className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                     />
                     Prefers natural window ventilation
                   </label>
@@ -129,15 +147,18 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
             {isWorker && !isChild && !isSenior && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Commute Mode</label>
+                  <label htmlFor={`commute-mode-${m.id}`} className="block text-xs font-medium text-slate-700">
+                    Commute Mode
+                  </label>
                   <select
+                    id={`commute-mode-${m.id}`}
                     value={m.routine.commuteMode ?? "car_solo"}
                     onChange={(e) =>
                       onUpdateMember(m.id, {
                         routine: { ...m.routine, commuteMode: e.target.value as TransportMode },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   >
                     <option value="car_solo">Solo Car</option>
                     <option value="two_wheeler">Two-wheeler</option>
@@ -148,10 +169,11 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label htmlFor={`commute-dist-${m.id}`} className="block text-xs font-medium text-slate-700">
                     One-Way Distance (km)
                   </label>
                   <input
+                    id={`commute-dist-${m.id}`}
                     type="number"
                     min={0}
                     max={120}
@@ -161,14 +183,15 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                         routine: { ...m.routine, commuteDistanceKm: Number(e.target.value) },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label htmlFor={`commute-dep-${m.id}`} className="block text-xs font-medium text-slate-700">
                     Morning Departure
                   </label>
                   <input
+                    id={`commute-dep-${m.id}`}
                     type="text"
                     value={m.routine.commuteDeparture ?? "08:30"}
                     onChange={(e) =>
@@ -176,12 +199,12 @@ export function RoutinesStep({ members, onUpdateMember }: RoutinesStepProps) {
                         routine: { ...m.routine, commuteDeparture: e.target.value },
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                   />
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
         );
       })}
     </div>

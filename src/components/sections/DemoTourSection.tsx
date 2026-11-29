@@ -33,7 +33,7 @@ export function DemoTourSection({
   ];
 
   return (
-    <section className="rounded-2xl border border-sky-300 bg-white p-5 shadow-sm">
+    <section aria-label="Competition Demonstration Journey" className="rounded-2xl border border-sky-300 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
@@ -46,8 +46,9 @@ export function DemoTourSection({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            aria-pressed={!demoMode}
             onClick={() => onLaunchDemo(false)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold border ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 ${
               !demoMode
                 ? "bg-teal-600 text-white border-teal-600"
                 : "bg-white text-slate-700 border-slate-300"
@@ -57,8 +58,9 @@ export function DemoTourSection({
           </button>
           <button
             type="button"
+            aria-pressed={demoMode}
             onClick={() => onLaunchDemo(true)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold border ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-1 ${
               demoMode
                 ? "bg-amber-600 text-white border-amber-600"
                 : "bg-white text-amber-900 border-amber-300"
@@ -73,13 +75,13 @@ export function DemoTourSection({
         {steps.map((item) => (
           <div key={item.step} className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col justify-between">
             <div>
-              <p className="font-bold text-slate-900">{item.step}</p>
+              <h3 className="font-bold text-slate-900">{item.step}</h3>
               <p className="mt-1 text-slate-600">{item.desc}</p>
             </div>
             <button
               type="button"
               onClick={item.action}
-              className="mt-2.5 self-start text-xs font-semibold text-teal-700 hover:underline"
+              className="mt-2.5 self-start text-xs font-semibold text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded"
             >
               {item.cta} →
             </button>

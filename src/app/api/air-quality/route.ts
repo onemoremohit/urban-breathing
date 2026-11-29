@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { AirQualityService } from "@/lib/providers/air-quality-service";
+import { logServerEvent } from "@/lib/providers/http";
 import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
+import { toErrorMessage } from "@/lib/security/api-schemas";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const QuerySchema = z.object({
@@ -60,7 +62,10 @@ export async function GET(req: NextRequest) {
     );
 
     return NextResponse.json(bundle);
-  } catch {
+  } catch (err) {
+    logServerEvent("error", "air_quality_route_error", {
+      error: toErrorMessage(err, "Air quality route error"),
+    });
     return NextResponse.json(
       { error: "Unable to retrieve air quality data right now." },
       { status: 500 }

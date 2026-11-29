@@ -1,21 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  ArrowRight,
-  Bot,
-  CalendarCheck2,
-  Clock,
-  FlaskConical,
-  MapPin,
-  ShieldAlert,
-  Sparkles,
-  Users,
-  Wind,
-} from "lucide-react";
+import { ArrowRight, Clock, MapPin, Sparkles, Users, Wind } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import type { NavSectionId } from "@/components/layout/AppShell";
-import { AqiStatusBadge, FreshnessBadge, ProvenanceBadge } from "@/components/ui/AqiBadge";
+import { FreshnessBadge } from "@/components/ui/AqiBadge";
 import { RecommendationCard } from "@/components/ui/RecommendationCard";
 import { evaluateVentilationAdvice } from "@/lib/engine/indoor";
 import { deriveSeverityTier } from "@/lib/engine/aqi";
@@ -28,6 +17,8 @@ import {
 import { createProfileFromPreset } from "@/lib/personas/presets";
 import { DemoTourSection } from "./DemoTourSection";
 import { FiveQuestionsSection } from "./FiveQuestionsSection";
+import { HomeAirSnapshotCard } from "./HomeAirSnapshotCard";
+import { HomeAttentionGrid, type MemberAttentionStatus } from "./HomeAttentionGrid";
 
 interface Props {
   onNavigate: (section: NavSectionId) => void;
@@ -78,12 +69,12 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
       ]
     : [];
 
-  const memberStatuses = profile.members.map((m) => {
+  const memberStatuses: MemberAttentionStatus[] = profile.members.map((m) => {
     const isChild = isChildMember(m);
     const isSenior = isSeniorMember(m);
     const isWorker = m.role === "working_professional";
 
-    let attention: "High Attention" | "Moderate Attention" | "Routine Care" = "Routine Care";
+    let attention: MemberAttentionStatus["attention"] = "Routine Care";
     let reason = "Follow standard cleaner-air habits";
 
     if (isSenior && isElevated) {
@@ -98,7 +89,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
     }
 
     const firstActionForMember = allPlanCards.find((c) => c.targetMemberIds.includes(m.id));
-
     return {
       member: m,
       attention,
@@ -133,7 +123,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
               <button
                 type="button"
                 onClick={onStartOnboarding}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-1"
               >
                 <Users className="h-4 w-4" />
                 {t.home.startOnboarding}
@@ -141,7 +131,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
               <button
                 type="button"
                 onClick={() => launchCompetitionDemoScenario(false)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-teal-900 hover:bg-teal-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 Try Multi-Gen Live Demo
@@ -181,163 +171,23 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             </p>
           </div>
 
-          {/* 1. What's happening to the air today? */}
-          <div className="w-full sm:w-auto sm:min-w-[290px] rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              1. What&apos;s Happening to the Air Today
-            </span>
-            {loadingAq && !airQuality ? (
-              <p className="mt-2 text-xs text-slate-600">{t.common.loading}</p>
-            ) : aqError ? (
-              <p className="mt-2 text-xs text-rose-700">{aqError}</p>
-            ) : obs ? (
-              <div className="mt-2 space-y-2">
-                <AqiStatusBadge category={obs.category} aqi={obs.aqi} standard={obs.aqiStandard} />
-                <ProvenanceBadge provenanceType={obs.provenanceType} />
-                <div className="text-xs text-slate-600 space-y-1">
-                  <p>
-                    <strong className="text-slate-800">Source:</strong> {obs.source}
-                  </p>
-                  <p className="truncate" title={obs.station}>
-                    <strong className="text-slate-800">Station:</strong> {obs.station}
-                    {obs.stationDistanceKm !== null && obs.stationDistanceKm !== undefined
-                      ? ` (${obs.stationDistanceKm} km)`
-                      : ""}
-                  </p>
-                  {obs.localityScope && obs.localityScope !== "unavailable" && (
-                    <p>
-                      <strong className="text-slate-800">Relevance:</strong>{" "}
-                      {obs.localityScope === "within_city"
-                        ? "Inside selected city area"
-                        : "Nearest regional station (12–25 km)"}
-                    </p>
-                  )}
-                  <p>
-                    <strong className="text-slate-800">Observed:</strong>{" "}
-                    {obs.timestamp
-                      ? new Date(obs.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-                      : "Unavailable"}
-                  </p>
-                  <p>
-                    <strong className="text-slate-800">Main Pollutants:</strong>{" "}
-                    {airQuality?.pollutants.pm25.value !== null &&
-                    airQuality?.pollutants.pm25.value !== undefined
-                      ? `PM2.5: ${airQuality.pollutants.pm25.value} ${airQuality.pollutants.pm25.unit}`
-                      : "PM2.5 N/A"}
-                    {airQuality?.pollutants.pm10.value !== null &&
-                    airQuality?.pollutants.pm10.value !== undefined
-                      ? ` • PM10: ${airQuality.pollutants.pm10.value} ${airQuality.pollutants.pm10.unit}`
-                      : ""}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-          </div>
+          <HomeAirSnapshotCard
+            airQuality={airQuality}
+            loadingAq={loadingAq}
+            aqError={aqError}
+            loadingLabel={t.common.loading}
+          />
         </div>
 
-        {/* Questions 2, 3 & 4 Above-the-Fold Grid */}
-        <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 lg:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-              2. Household Members Needing Attention
-            </h2>
-            <ul className="mt-3 space-y-2">
-              {memberStatuses.map(({ member, attention, reason }) => (
-                <li
-                  key={member.id}
-                  className="flex items-start justify-between gap-2 rounded-lg bg-white p-2.5 border border-slate-200 text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-900">{member.label}</p>
-                    <p className="text-slate-600">{reason}</p>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      attention === "High Attention"
-                        ? "bg-rose-100 text-rose-800"
-                        : attention === "Moderate Attention"
-                        ? "bg-amber-100 text-amber-900"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}
-                  >
-                    {attention}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-                <CalendarCheck2 className="h-3.5 w-3.5 text-teal-700" />
-                3. What Each Person Should Do
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate("daily_plan")}
-                className="text-xs font-semibold text-teal-700 hover:underline"
-              >
-                Full Plan
-              </button>
-            </div>
-            <ul className="mt-3 space-y-2">
-              {memberStatuses.map(({ member, actionHeadline }) => (
-                <li
-                  key={member.id}
-                  className="rounded-lg bg-white p-2.5 border border-slate-200 text-xs"
-                >
-                  <span className="font-semibold text-teal-900">{member.label}: </span>
-                  <span className="text-slate-700">{actionHeadline}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 flex flex-col justify-between">
-            <div>
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-900">
-                <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-                4. Next Useful Action Right Now
-              </h2>
-              {nextUsefulAction ? (
-                <div className="mt-3 space-y-1.5 text-xs">
-                  <p className="text-sm font-bold text-slate-900">{nextUsefulAction.title}</p>
-                  <p className="text-slate-700">{nextUsefulAction.what}</p>
-                  <p className="text-teal-900 font-medium">
-                    {nextUsefulAction.cost} • {nextUsefulAction.effort} • {nextUsefulAction.confidence} confidence
-                  </p>
-                </div>
-              ) : (
-                <p className="mt-3 text-xs text-slate-600">Loading next priority action...</p>
-              )}
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAi(
-                    `Explain why "${nextUsefulAction?.title ?? "today's actions"}" was recommended for our household in ${profile.location.city}.`
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-              >
-                <Bot className="h-3.5 w-3.5" />
-                Ask AI Why
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowDemoGuide((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-50"
-              >
-                <FlaskConical className="h-3.5 w-3.5" />
-                {showDemoGuide ? "Hide Demo Tour" : "Competition Demo Tour"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <HomeAttentionGrid
+          city={profile.location.city}
+          memberStatuses={memberStatuses}
+          nextUsefulAction={nextUsefulAction}
+          showDemoGuide={showDemoGuide}
+          onToggleDemoGuide={() => setShowDemoGuide((v) => !v)}
+          onNavigate={onNavigate}
+          onAskAi={onAskAi}
+        />
       </section>
 
       {showDemoGuide && (
@@ -361,7 +211,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             <button
               type="button"
               onClick={() => onNavigate("daily_plan")}
-              className="text-xs font-semibold text-sky-700 hover:underline"
+              className="text-xs font-semibold text-sky-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 rounded"
             >
               View All Windows
             </button>
@@ -390,7 +240,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             <button
               type="button"
               onClick={() => onNavigate("indoor_air")}
-              className="text-xs font-semibold text-teal-700 hover:underline"
+              className="text-xs font-semibold text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded"
             >
               Indoor Advisor
             </button>
@@ -413,7 +263,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
           <button
             type="button"
             onClick={() => onNavigate("daily_plan")}
-            className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:underline"
+            className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded"
           >
             {t.home.quickJumpPlan}
             <ArrowRight className="h-4 w-4" />

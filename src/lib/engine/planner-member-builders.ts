@@ -1,0 +1,282 @@
+import type { HouseholdMember, StructuredRecommendation } from "@/types/domain";
+import {
+  isElevatedSeverity,
+  isHighRiskSeverity,
+  type PlannerContext,
+} from "@/lib/engine/planner-helpers";
+
+/** Default one-way commute distance in kilometres when unset in member routine. */
+const DEFAULT_COMMUTE_DISTANCE_KM = 10;
+
+/**
+ * Generates commute and remote-work recommendations for working professionals.
+ */
+export function buildWorkerRecommendations(
+  workers: HouseholdMember[],
+  ctx: PlannerContext
+): StructuredRecommendation[] {
+  const { profile, aq, severity, contextLine, avoidWindow, isFreeBudget } = ctx;
+  const recs: StructuredRecommendation[] = [];
+  const highRisk = isHighRiskSeverity(severity);
+
+  for (const worker of workers) {
+    const mode = worker.routine.commuteMode ?? "car_solo";
+    const dep = worker.routine.commuteDeparture ?? "08:30";
+    const ret = worker.routine.commuteReturn ?? "18:30";
+    const canWfh =
+      worker.routine.wfhFlexibility === "hybrid" ||
+      worker.routine.wfhFlexibility === "full" ||
+      profile.preferences.wfhFlexibility === "hybrid" ||
+      profile.preferences.wfhFlexibility === "full";
+
+    if (highRisk) {
+      const isOpenAirMode =
+        mode === "two_wheeler" || mode === "walk_cycle" || mode === "auto_rickshaw";
+      recs.push({
+        id: `worker-morning-commute-${worker.id}`,
+        timeBlock: "morning",
+        targetMemberIds: [worker.id],
+        targetMemberLabels: [worker.label],
+        category: "commute",
+        title: canWfh
+          ? `Use remote work or shift ${worker.label}'s ${dep} commute`
+          : `Protect ${worker.label}'s ${dep} commute & switch from high-exposure travel`,
+        what: canWfh
+          ? "Work from home today if duties allow, or reschedule commute outside peak morning smog."
+          : isOpenAirMode
+          ? isFreeBudget
+            ? "Shift travel away from peak rush corridors, avoid idling junctions, and use enclosed public transit where available."
+            : "Avoid open-air commuting; switch to enclosed metro/bus or use a well-fitted N95/FFP2 respirator."
+          : "Keep vehicle windows closed on recirculation mode and prefer metro/shared transit where practical.",
+        how: canWfh
+          ? "Coordinate a WFH day during high-pollution conditions; if travelling, leave after morning inversion lifts and wear a snug N95 mask at stations/roadsides."
+          : "Choose less congested arterial routes or enclosed metro transit; avoid waiting directly beside idling diesel traffic.",
+        why: `${worker.label} commutes (${worker.routine.commuteDistanceKm ?? DEFAULT_COMMUTE_DISTANCE_KM} km) during peak morning buildup when ground-level particulate accumulation is high.`,
+        todaysContext: contextLine,
+        benefit: "Reduces direct roadside fine-particulate inhalation during daily commuting hours.",
+        cost: canWfh || isFreeBudget ? "Free" : "Low-cost",
+        effort: canWfh ? "Easy" : "Moderate",
+        confidence: aq.observation.dataType === "observation" ? "High" : "Medium",
+        confidenceReason:
+          aq.observation.dataType === "observation"
+            ? `Backed by ${aq.observation.source} observation and hourly forecast.`
+            : "Based on modelled forecast; live station observation was unavailable.",
+        limitations:
+          "Personal exposure reduction depends on actual traffic congestion, cabin ventilation, and mask seal; emissions reduction is tracked separately.",
+        source: "AirNow / CPCB Commute Exposure Guidance",
+        cheaperAlternative:
+          "Walk away from main traffic lanes and keep existing cloth/surgical masks only as dust barrier while prioritizing N95 when available.",
+        priority: "high",
+      });
+
+      recs.push({
+        id: `worker-evening-return-${worker.id}`,
+        timeBlock: "evening",
+        targetMemberIds: [worker.id],
+        targetMemberLabels: [worker.label],
+        category: "commute",
+        title: `Plan ${worker.label}'s ${ret} return commute to avoid solo vehicle emissions`,
+        what:
+          mode === "car_solo" && profile.preferences.willingPublicTransport
+            ? "Replace the solo car return trip with metro, bus, or carpool when feasible."
+            : "Keep evening commute enclosed and skip outdoor roadside errands on the way home.",
+        how: avoidWindow
+          ? `Peak forecast pollution aligns around ${avoidWindow.label}; combine errands online or delay non-urgent stops.`
+          : "Travel directly home with cabin air on recirculation; wash face and hands after arriving indoors.",
+        why: "Evening traffic emissions coincide with cooling temperatures that trap pollutants near street level.",
+        todaysContext: contextLine,
+        benefit: "Lowers both evening commuter exposure and household per-trip tailpipe emissions.",
+        cost: "Free",
+        effort: "Moderate",
+        confidence: "High",
+        confidenceReason:
+          "Combines user commute schedule with winter evening dispersion patterns and current readings.",
+        limitations:
+          "Shared transit lowers per-person tailpipe emissions, though station/bus cabin air quality depends on route congestion and ventilation.",
+        source: "CPCB & WRI India Urban Mobility Guidance",
+        cheaperAlternative: "Share a ride with a coworker on the same corridor at zero extra cost.",
+        priority: "medium",
+      });
+    } else {
+      recs.push({
+        id: `worker-moderate-commute-${worker.id}`,
+        timeBlock: "morning",
+        targetMemberIds: [worker.id],
+        targetMemberLabels: [worker.label],
+        category: "commute",
+        title: `Lower-emission commute check for ${worker.label} (${dep})`,
+        what:
+          mode === "car_solo" && profile.preferences.willingPublicTransport
+            ? "Opt for metro, bus, or carpool for today's office trip."
+            : "Maintain your regular commute while avoiding heavy idling junctions where possible.",
+        how: "Check the hourly forecast before leaving; choose shaded, lower-traffic feeder routes.",
+        why: `Current conditions (${severity}) allow normal travel while keeping transport emissions lower.`,
+        todaysContext: contextLine,
+        benefit: "Cuts daily transport CO₂e and avoids unnecessary exposure spikes.",
+        cost: "Free",
+        effort: "Easy",
+        confidence: "Medium",
+        confidenceReason: "Matched to current observation and user's transport willingness.",
+        limitations:
+          "Even on moderate days, busy junctions can cause localized exposure spikes; route choice still matters.",
+        source: "WRI India Transport Framework",
+        priority: "low",
+      });
+    }
+  }
+
+  return recs;
+}
+
+/**
+ * Generates school commute and outdoor play recommendations for children and teens.
+ */
+export function buildChildRecommendations(
+  children: HouseholdMember[],
+  ctx: PlannerContext
+): StructuredRecommendation[] {
+  const { aq, severity, contextLine, bestWindow } = ctx;
+  const recs: StructuredRecommendation[] = [];
+  const isHighRiskAir = isHighRiskSeverity(severity);
+
+  for (const child of children) {
+    const playTime = child.routine.outdoorPlayTime ?? "17:00-18:00";
+    const schoolTransport = child.routine.schoolTransport ?? "school_bus";
+
+    recs.push({
+      id: `child-school-travel-${child.id}`,
+      timeBlock: "morning",
+      targetMemberIds: [child.id],
+      targetMemberLabels: [child.label],
+      category: "child_outdoor",
+      title: isHighRiskAir
+        ? `Protect ${child.label} during ${child.routine.schoolTiming ?? "morning"} school commute`
+        : `Monitor morning school travel for ${child.label}`,
+      what: isHighRiskAir
+        ? `Keep ${schoolTransport.replace("_", " ")} windows closed if traffic is dense and equip ${child.label} with a child-sized well-fitting mask for open waiting areas.`
+        : "Normal school travel is reasonable today; avoid lingering near idling school buses at drop-off.",
+      how: "Wait inside school gates or home until the vehicle arrives instead of standing beside idling tailpipes.",
+      why: "Children breathe faster per kilogram of body weight than adults, making peak morning traffic exposure disproportionately higher.",
+      todaysContext: contextLine,
+      benefit: "Reduces fine particulate dose during morning school transit.",
+      cost: isHighRiskAir ? "Low-cost" : "Free",
+      effort: "Easy",
+      confidence: "High",
+      confidenceReason: "Grounded in pediatric air-pollution guidance (WHO / ALA) and local observation.",
+      limitations:
+        "Mask effectiveness for children depends on snug fit and comfort; minimizing time near idling vehicles remains essential.",
+      source: "WHO & American Lung Association",
+      cheaperAlternative: "Minimize roadside waiting time inside enclosed waiting areas at zero cost.",
+      priority: isHighRiskAir ? "high" : "medium",
+    });
+
+    recs.push({
+      id: `child-evening-play-${child.id}`,
+      timeBlock: "evening",
+      targetMemberIds: [child.id],
+      targetMemberLabels: [child.label],
+      category: "child_outdoor",
+      title: isHighRiskAir
+        ? `Move ${child.label}'s ${playTime} outdoor play indoors today`
+        : `Adjust ${child.label}'s ${playTime} play intensity using forecast`,
+      what: isHighRiskAir
+        ? "Replace evening outdoor play or sports practice with active indoor games, stretching, reading, or creative play."
+        : bestWindow
+        ? `Prefer outdoor play during comparatively lower-burden window (${bestWindow.label}) and keep strenuous sprints shorter.`
+        : "Keep outdoor play moderate and avoid dusty playgrounds near busy roads.",
+      how: isHighRiskAir
+        ? "Set up an indoor movement circuit, board games, or hallway activity; coordinate with school coaches to move sports indoors."
+        : "Choose parks set back from main roads and hydrate well.",
+      why: isHighRiskAir
+        ? `Elevated particulate levels around ${playTime} increase inhaled dose during vigorous breathing.`
+        : "Choosing lower-pollution windows and off-road parks lowers inhaled particle dose.",
+      todaysContext: contextLine,
+      benefit: "Directly lowers the child's daily particulate exposure during active breathing.",
+      cost: "Free",
+      effort: "Easy",
+      confidence: aq.forecast.hours.length > 0 ? "High" : "Medium",
+      confidenceReason: "Combines child play schedule with live readings and hourly PM2.5 trend.",
+      limitations:
+        "Forecast curves represent regional modelled trends and may miss hyper-local street dust or leaf burning.",
+      source: "AirNow Activity Guide & WHO",
+      priority: isHighRiskAir ? "high" : "medium",
+    });
+  }
+
+  return recs;
+}
+
+/**
+ * Generates morning walk and overnight bedroom protection actions for senior citizens.
+ */
+export function buildSeniorRecommendations(
+  seniors: HouseholdMember[],
+  ctx: PlannerContext
+): StructuredRecommendation[] {
+  const { profile, severity, contextLine, bestWindow } = ctx;
+  const recs: StructuredRecommendation[] = [];
+  const highRisk = isHighRiskSeverity(severity);
+  const elevated = isElevatedSeverity(severity);
+
+  for (const senior of seniors) {
+    const walkTime = senior.routine.morningWalkTime ?? "06:30";
+
+    recs.push({
+      id: `senior-morning-walk-${senior.id}`,
+      timeBlock: "morning",
+      targetMemberIds: [senior.id],
+      targetMemberLabels: [senior.label],
+      category: "senior_protection",
+      title: highRisk
+        ? `Skip ${senior.label}'s early ${walkTime} outdoor walk — switch to indoor mobility`
+        : `Shift ${senior.label}'s ${walkTime} walk to a warmer, cleaner-air window`,
+      what: highRisk
+        ? "Avoid early-morning outdoor walks today; do gentle indoor walking, chair yoga, or stretching indoors."
+        : bestWindow
+        ? `Delay outdoor walking from ${walkTime} to ${bestWindow.label} when atmospheric mixing lowers ground-level smog.`
+        : "Keep morning walks short, gentle, and away from main roads.",
+      how: "Early winter mornings often trap stagnant smoke near ground level before sunlight warms the air. Moving mobility indoors or later in the day avoids this peak.",
+      why: `${senior.label} spends ~${senior.routine.typicalHoursIndoors ?? 20} hrs indoors and is more vulnerable to cold-morning smog spikes.`,
+      todaysContext: contextLine,
+      benefit: "Prevents early-morning cold smog exposure without sacrificing safe daily movement.",
+      cost: "Free",
+      effort: "Easy",
+      confidence: "High",
+      confidenceReason: "Winter diurnal inversion dynamics + household senior routine.",
+      limitations:
+        "General environmental guidance only; older adults with cardiac or respiratory conditions should follow their physician's activity plan.",
+      source: "CPCB Winter Advisory & American Lung Association",
+      priority: highRisk ? "high" : "medium",
+    });
+
+    if (elevated) {
+      recs.push({
+        id: `senior-indoor-bedroom-${senior.id}`,
+        timeBlock: "night",
+        targetMemberIds: [senior.id],
+        targetMemberLabels: [senior.label],
+        category: "purifier",
+        title: `Prioritize clean sleeping air in ${senior.label}'s room`,
+        what: profile.indoor.hasAirPurifier
+          ? "Keep bedroom windows closed and run the HEPA air purifier continuously on medium/auto overnight."
+          : "Seal obvious window gaps with damp cloth/draft strips and damp-mop the bedroom before evening.",
+        how: profile.indoor.hasAirPurifier
+          ? "Place the purifier at least 1–2 feet from walls/curtains and verify the filter isn't clogged."
+          : "Keep bedroom doors closed during peak outdoor smog hours and avoid burning incense or mosquito coils inside.",
+        why: `Because ${senior.label} spends most hours indoors, bedroom air quality determines the majority of total daily exposure.`,
+        todaysContext: contextLine,
+        benefit: "Improves overnight indoor air cleanliness in the household's highest-occupancy room.",
+        cost: "Free",
+        effort: "Easy",
+        confidence: "High",
+        confidenceReason: "Matches senior indoor occupancy profile with household purifier status.",
+        limitations:
+          "HEPA filtration lowers indoor fine particles when doors/windows stay shut, but does not remove all pollutants or guarantee zero health risk.",
+        source: "US EPA Guide to Air Cleaners in the Home",
+        priority: "high",
+      });
+    }
+  }
+
+  return recs;
+}
