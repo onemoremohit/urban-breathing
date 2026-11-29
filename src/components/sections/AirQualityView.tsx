@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { AlertTriangle, BookOpen, ExternalLink, Info, RefreshCw } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { AqiStatusBadge, FreshnessBadge } from "@/components/ui/AqiBadge";
+import { AqiStatusBadge, FreshnessBadge, ProvenanceBadge } from "@/components/ui/AqiBadge";
 import { AUTHORITATIVE_SOURCES, GLOSSARY_TERMS } from "@/lib/knowledge/sources";
 
 export function AirQualityView() {
@@ -99,7 +99,10 @@ export function AirQualityView() {
         ) : (
           <div className="mt-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <AqiStatusBadge category={obs.category} aqi={obs.aqi} standard={obs.aqiStandard} />
+              <div className="flex flex-wrap items-center gap-2">
+                <AqiStatusBadge category={obs.category} aqi={obs.aqi} standard={obs.aqiStandard} />
+                <ProvenanceBadge provenanceType={obs.provenanceType} />
+              </div>
               <div className="text-xs text-slate-600">
                 <span>
                   <strong>Station:</strong> {obs.station}
@@ -139,6 +142,11 @@ export function AirQualityView() {
                   <span className="block text-[11px] text-slate-500">
                     {item.data.value !== null ? item.data.unit : "Missing"}
                   </span>
+                  {item.data.value !== null && item.data.averagingPeriod && (
+                    <span className="mt-0.5 block text-[10px] text-slate-500">
+                      {item.data.averagingPeriod}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

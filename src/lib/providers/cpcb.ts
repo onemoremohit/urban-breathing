@@ -226,6 +226,7 @@ export function normalizeCPCBRecords(
     observation: {
       source: "CPCB (data.gov.in)",
       sourceId: "cpcb",
+      provenanceType: officialAqi !== null ? "official_cpcb_station" : "unavailable",
       station: bestStationName,
       stationCity,
       stationDistanceKm: bestDistance,

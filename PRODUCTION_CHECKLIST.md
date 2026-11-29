@@ -31,8 +31,8 @@
 - [x] `npm run build` (`next build`)
 - [x] `npx playwright test` (Desktop Chromium & Mobile Pixel 7 E2E)
 
-## 4. Hosted Deployment Verification (Pending Preview URL)
-- [ ] Deploy Preview to Vercel with `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `CPCB_API_KEY`, `OPENAQ_API_KEY`.
-- [ ] Run `node scripts/verify-hosted.mjs <PREVIEW_URL>` and browser checks across all 8 sections.
-- [ ] Populate `HOSTED_TEST_REPORT.md` with actual Preview/Production verification results.
-- [ ] Promote verified Preview to Production.
+## 4. Hosted Deployment Verification (`https://urban-breathing.vercel.app`)
+- [x] Deployed to Vercel with `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `CPCB_API_KEY`, `OPENAQ_API_KEY`.
+- [x] Verified `scripts/verify-hosted.mjs` across `/`, `/api/health`, `/api/geocode`, `/api/air-quality` (Delhi, Bengaluru, Jaipur), `/api/plan`, and `/api/assistant` (EN & HI).
+- [x] Executed Playwright E2E (`chromium` & `mobile-chrome` Pixel 7) against `https://urban-breathing.vercel.app` (`2 passed (6.9s)`, zero console errors).
+- [x] Documented live hosted verification & CPCB region finding in [HOSTED_TEST_REPORT.md](HOSTED_TEST_REPORT.md).

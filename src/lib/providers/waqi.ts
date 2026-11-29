@@ -144,6 +144,7 @@ export function normalizeWAQIData(
     observation: {
       source: "WAQI / AQICN",
       sourceId: "waqi",
+      provenanceType: "us_epa_station",
       station: stationName,
       stationDistanceKm: dist,
       timestamp,

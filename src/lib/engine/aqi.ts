@@ -123,14 +123,40 @@ export interface CPCBCalculationResult {
   methodologyNote: string;
 }
 
+export interface CPCBCalculationOptions {
+  /**
+   * When true (required for OpenAQ raw sensor aggregation), enforces:
+   * - 24-hour average with >= 16 hourly readings for PM2.5, PM10, NO2, SO2, NH3
+   * - 8-hour average with >= 6 hourly readings for CO, O3
+   */
+  requireAveragingValidation?: boolean;
+}
+
+const POLLUTANTS_8HR = new Set(["co", "o3"]);
+
+function isValidMicrogramUnit(unit: string): boolean {
+  const u = unit.trim().toLowerCase();
+  return u === "µg/m³" || u === "ug/m3" || u === "μg/m³";
+}
+
+function isValidMgUnit(unit: string): boolean {
+  const u = unit.trim().toLowerCase();
+  return u === "mg/m³" || u === "mg/m3";
+}
+
 /**
  * Official CPCB rule:
  * - Minimum 3 pollutants must have valid sub-indices.
  * - At least one of the 3 must be PM2.5 or PM10.
- * - Overall India CPCB AQI = max(subIndices).
- * If requirements are NOT met, we do NOT fabricate an India CPCB AQI.
+ * - 24-hr avg (>=16 hourly readings) for PM2.5, PM10, NO2, SO2, NH3; 8-hr avg (>=6 hourly readings) for CO, O3.
+ * - Compatible concentration units (µg/m³; mg/m³ for CO).
+ * - Overall AQI = max(subIndices).
+ * If requirements are NOT met, we NEVER manufacture a CPCB AQI.
  */
-export function calculateOfficialCPCBAqi(pollutants: Partial<PollutantMap>): CPCBCalculationResult {
+export function calculateOfficialCPCBAqi(
+  pollutants: Partial<PollutantMap>,
+  options: CPCBCalculationOptions = {}
+): CPCBCalculationResult {
   const keys: Array<keyof typeof CPCB_BREAKPOINTS> = ["pm25", "pm10", "no2", "so2", "co", "o3", "nh3"];
   const subIndices: Record<string, number | null> = {};
   const validEntries: Array<{ key: string; subIndex: number }> = [];
@@ -142,11 +168,36 @@ export function calculateOfficialCPCBAqi(pollutants: Partial<PollutantMap>): CPC
       continue;
     }
 
-    // If CPCB resource already provided a pre-computed sub-index or avg, check unit consistency
-    let valueInExpectedUnit = reading.value;
-    if (key === "co" && reading.unit === "µg/m³") {
-      // Convert µg/m³ to mg/m³
-      valueInExpectedUnit = reading.value / 1000;
+    // Strict unit validation: never feed ppb/ppm or precomputed sub-indices into concentration breakpoints
+    let valueInExpectedUnit: number | null = null;
+    if (key === "co") {
+      if (isValidMgUnit(reading.unit)) {
+        valueInExpectedUnit = reading.value;
+      } else if (isValidMicrogramUnit(reading.unit)) {
+        valueInExpectedUnit = reading.value / 1000;
+      }
+    } else if (isValidMicrogramUnit(reading.unit)) {
+      valueInExpectedUnit = reading.value;
+    }
+
+    if (valueInExpectedUnit === null) {
+      subIndices[key] = null;
+      continue;
+    }
+
+    // Strict averaging-period & minimum sample count validation
+    if (options.requireAveragingValidation) {
+      const is8hr = POLLUTANTS_8HR.has(key);
+      const expectedWindow = is8hr ? 8 : 24;
+      const minSamples = is8hr ? 6 : 16;
+      if (
+        reading.windowHours !== expectedWindow ||
+        reading.sampleCount === undefined ||
+        reading.sampleCount < minSamples
+      ) {
+        subIndices[key] = null;
+        continue;
+      }
     }
 
     const sub = computeCPCBSubIndex(key, valueInExpectedUnit);
@@ -163,12 +214,16 @@ export function calculateOfficialCPCBAqi(pollutants: Partial<PollutantMap>): CPC
     return {
       aqi: null,
       category: "Unavailable",
-      dominantPollutant: validEntries.length > 0 ? validEntries.sort((a, b) => b.subIndex - a.subIndex)[0].key.toUpperCase() : null,
+      dominantPollutant:
+        validEntries.length > 0
+          ? formatPollutantLabel(validEntries.sort((a, b) => b.subIndex - a.subIndex)[0].key)
+          : null,
       validPollutantCount: validCount,
       hasParticulateMatter: hasPm,
       subIndices,
-      methodologyNote:
-        "India CPCB AQI requires valid readings for at least 3 pollutants including PM2.5 or PM10. Raw pollutant concentrations are shown instead.",
+      methodologyNote: options.requireAveragingValidation
+        ? "CPCB AQI requires >=3 pollutants (including PM2.5 or PM10) in compatible units (µg/m³; mg/m³ for CO) with >=16/24 hourly readings (24h pollutants) and >=6/8 hourly readings (CO/O₃). Raw concentrations are displayed instead."
+        : "India CPCB AQI requires valid readings for at least 3 pollutants including PM2.5 or PM10. Raw pollutant concentrations are shown instead.",
     };
   }
 
@@ -182,8 +237,9 @@ export function calculateOfficialCPCBAqi(pollutants: Partial<PollutantMap>): CPC
     validPollutantCount: validCount,
     hasParticulateMatter: true,
     subIndices,
-    methodologyNote:
-      "Calculated using official CPCB India National AQI piecewise linear breakpoints (max sub-index across ≥3 pollutants including PM2.5/PM10).",
+    methodologyNote: options.requireAveragingValidation
+      ? "Calculated using CPCB piecewise linear breakpoints from verified 24-hr (>=16/24h) and 8-hr (>=6/8h) station averages (not an official CPCB API feed)."
+      : "Calculated using official CPCB India National AQI piecewise linear breakpoints (max sub-index across >=3 pollutants including PM2.5/PM10).",
   };
 }
 
@@ -262,7 +318,7 @@ export function deriveSeverityTier(params: {
   const { aqi, aqiStandard, pm25, pm10 } = params;
 
   if (aqi !== null) {
-    if (aqiStandard === "India CPCB") {
+    if (aqiStandard === "India CPCB" || aqiStandard === "CPCB-Methodology (OpenAQ 24h/8h)") {
       if (aqi <= 50) return "low";
       if (aqi <= 100) return "moderate";
       if (aqi <= 200) return "moderate";

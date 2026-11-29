@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import type { NavSectionId } from "@/components/layout/AppShell";
-import { AqiStatusBadge, FreshnessBadge } from "@/components/ui/AqiBadge";
+import { AqiStatusBadge, FreshnessBadge, ProvenanceBadge } from "@/components/ui/AqiBadge";
 import { RecommendationCard } from "@/components/ui/RecommendationCard";
 import { evaluateVentilationAdvice } from "@/lib/engine/indoor";
 import { deriveSeverityTier } from "@/lib/engine/aqi";
@@ -185,6 +185,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             ) : obs ? (
               <div className="mt-2 space-y-2">
                 <AqiStatusBadge category={obs.category} aqi={obs.aqi} standard={obs.aqiStandard} />
+                <ProvenanceBadge provenanceType={obs.provenanceType} />
                 <div className="text-xs text-slate-600 space-y-1">
                   <p>
                     <strong className="text-slate-800">Source:</strong> {obs.source}

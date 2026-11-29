@@ -114,6 +114,7 @@ export class AirQualityService {
     const observation: AirQualityObservation = best?.observation ?? {
       source: "Unavailable",
       sourceId: "none",
+      provenanceType: "unavailable",
       station: "No active station feed configured or reachable",
       stationDistanceKm: null,
       timestamp: null,
