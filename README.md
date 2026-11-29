@@ -31,14 +31,44 @@ UrbanBreathing is a competition-grade environmental intelligence web application
    - Interactive Impact Calculator using documented **WRI India / India GHG Program** factors, strictly separating CO₂e emissions avoided from personal exposure reduction.
    - Shareable Community Clean-Air Awareness Card generator.
 6. **UrbanBreathing AI (Bilingual English & Hindi)**
-   - Powered by `@google/genai` (configurable via `GEMINI_MODEL`, default `gemini-2.5-flash`) with Zod schema validation and automatic deterministic fallback when `GEMINI_API_KEY` is unconfigured.
+   - Powered by `@google/genai` (configurable via `GEMINI_MODEL`, default `gemini-3.5-flash-lite`) with Zod schema validation and automatic deterministic fallback when `GEMINI_API_KEY` is unconfigured.
+
+---
+
+## Project Structure
+
+```text
+src/
+├── app/
+│   ├── api/                 # Server routes (/air-quality, /assistant, /geocode, /health, /plan)
+│   ├── globals.css          # Tailwind & high-contrast accessibility tokens
+│   ├── layout.tsx           # Root layout
+│   └── page.tsx             # Entry shell
+├── components/
+│   ├── layout/              # AppShell navigation, accessibility toggles & disclaimer
+│   ├── onboarding/          # OnboardingWizard + LocationStep, MembersStep, RoutinesStep, IndoorStep, PreferencesStep
+│   ├── sections/            # HomeDashboard (+ DemoTourSection, FiveQuestionsSection), DailyPlanView, AirQualityView, IndoorAirView, SustainableLivingView, AssistantView, HouseholdView, SettingsView
+│   └── ui/                  # AqiBadge, ProvenanceBadge, RecommendationCard
+├── context/                 # AppContext state & caching
+├── lib/
+│   ├── ai/                  # Gemini service with bounded retries & deterministic fallback
+│   ├── demo/                # Explicit Winter Smog demonstration fixtures
+│   ├── engine/              # AQI math, clean-air windows, planner & planner-builders, indoor CADR, safety, sustainability
+│   ├── i18n/                # English & Hindi translations
+│   ├── knowledge/           # Verified environmental & health reference sources
+│   ├── personas/            # Curated Indian cities & 4 household presets
+│   ├── providers/           # CPCB, OpenAQ v3, WAQI, Open-Meteo, AirQualityService & HTTP helpers
+│   ├── security/            # Rate limiting & payload size guards
+│   └── storage/             # LocalStorage ProfileRepository abstraction
+└── types/                   # Strict TypeScript domain contracts
+```
 
 ---
 
 ## Technology Stack
 
 - **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Lucide Icons, Recharts
-- **Backend:** Next.js Server API Routes, Zod validation, Provider-based adapter architecture
+- **Backend:** Next.js Server API Routes, Zod validation, per-IP rate limiting, security headers (`next.config.ts`), Vercel `bom1` region (`vercel.json`)
 - **Generative AI:** `@google/genai` (server-side only)
 - **Persistence:** LocalStorage via abstracted `ProfileRepository` (ready for database integration)
 - **Testing:** Vitest (unit/integration) & Playwright (desktop + mobile E2E)

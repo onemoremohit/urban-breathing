@@ -14,6 +14,11 @@ const QuerySchema = z.object({
 
 const aqService = new AirQualityService();
 
+/**
+ * GET /api/air-quality
+ * Aggregates live CPCB/WAQI/OpenAQ station observations with Open-Meteo hourly forecasts
+ * and Clean-Air Windows for a validated coordinate pair.
+ */
 export async function GET(req: NextRequest) {
   const rl = checkRateLimit(`aq:${getClientIp(req)}`, 40, 60_000);
   if (!rl.allowed) {

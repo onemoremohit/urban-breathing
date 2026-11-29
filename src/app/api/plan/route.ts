@@ -5,6 +5,7 @@ import { buildDeterministicDailyPlan } from "@/lib/engine/planner";
 import { enhanceDailyPlanWithGemini } from "@/lib/ai/gemini-service";
 import { checkRateLimit, getClientIp, isPayloadTooLarge } from "@/lib/security/rate-limit";
 
+/** Zod schema for validating incoming plan generation payloads. */
 const PlanRequestSchema = z.object({
   profile: z.object({
     location: z.object({
@@ -12,12 +13,24 @@ const PlanRequestSchema = z.object({
       latitude: z.number().min(-90).max(90),
       longitude: z.number().min(-180).max(180),
     }).passthrough(),
-    members: z.array(z.record(z.unknown())).max(15),
+    members: z.array(z.object({
+      id: z.string(),
+      label: z.string(),
+      ageGroup: z.string(),
+      role: z.string(),
+    }).passthrough()).max(15),
   }).passthrough(),
-  airQuality: z.record(z.unknown()),
+  airQuality: z.object({
+    observation: z.object({ aqi: z.number().nullable() }).passthrough(),
+  }).passthrough(),
   useAi: z.boolean().optional().default(true),
 });
 
+/**
+ * POST /api/plan
+ * Builds a personalized Morning–Night household action plan using deterministic
+ * environmental rules optionally enhanced by Gemini AI.
+ */
 export async function POST(req: NextRequest) {
   if (isPayloadTooLarge(req, 128 * 1024)) {
     return NextResponse.json({ error: "Request payload too large" }, { status: 413 });

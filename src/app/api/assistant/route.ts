@@ -4,6 +4,7 @@ import type { AirQualityBundle, HouseholdProfile, LanguageCode } from "@/types/d
 import { askUrbanBreathingAssistant } from "@/lib/ai/gemini-service";
 import { checkRateLimit, getClientIp, isPayloadTooLarge } from "@/lib/security/rate-limit";
 
+/** Zod schema for validating incoming assistant request payloads. */
 const AssistantRequestSchema = z.object({
   question: z.string().trim().min(1).max(1000),
   history: z
@@ -23,12 +24,24 @@ const AssistantRequestSchema = z.object({
       latitude: z.number().min(-90).max(90),
       longitude: z.number().min(-180).max(180),
     }).passthrough(),
-    members: z.array(z.record(z.unknown())).max(15),
+    members: z.array(z.object({
+      id: z.string(),
+      label: z.string(),
+      ageGroup: z.string(),
+      role: z.string(),
+    }).passthrough()).max(15),
   }).passthrough(),
-  airQuality: z.record(z.unknown()),
+  airQuality: z.object({
+    observation: z.object({ aqi: z.number().nullable() }).passthrough(),
+  }).passthrough(),
   language: z.enum(["en", "hi"]).optional().default("en"),
 });
 
+/**
+ * POST /api/assistant
+ * Answers bilingual household air-quality questions grounded in live observations
+ * using Gemini AI with deterministic safety fallback.
+ */
 export async function POST(req: NextRequest) {
   if (isPayloadTooLarge(req, 128 * 1024)) {
     return NextResponse.json({ error: "Request payload too large" }, { status: 413 });

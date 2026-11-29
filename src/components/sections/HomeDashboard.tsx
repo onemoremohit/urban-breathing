@@ -2,13 +2,11 @@
 
 import React, { useState } from "react";
 import {
-  Activity,
   ArrowRight,
   Bot,
   CalendarCheck2,
   Clock,
   FlaskConical,
-  Leaf,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -21,7 +19,15 @@ import { AqiStatusBadge, FreshnessBadge, ProvenanceBadge } from "@/components/ui
 import { RecommendationCard } from "@/components/ui/RecommendationCard";
 import { evaluateVentilationAdvice } from "@/lib/engine/indoor";
 import { deriveSeverityTier } from "@/lib/engine/aqi";
+import {
+  isChildMember,
+  isElevatedSeverity,
+  isHighRiskSeverity,
+  isSeniorMember,
+} from "@/lib/engine/planner-builders";
 import { createProfileFromPreset } from "@/lib/personas/presets";
+import { DemoTourSection } from "./DemoTourSection";
+import { FiveQuestionsSection } from "./FiveQuestionsSection";
 
 interface Props {
   onNavigate: (section: NavSectionId) => void;
@@ -29,6 +35,10 @@ interface Props {
   onAskAi: (question: string) => void;
 }
 
+/**
+ * Home dashboard answering the 4 core daily household air-quality questions above the fold,
+ * plus clean-air windows, indoor ventilation summary, priority cards, and optional demo tour.
+ */
 export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props) {
   const {
     profile,
@@ -56,13 +66,21 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
       })
     : "unknown";
 
-  const isElevated =
-    severity === "poor" || severity === "very_poor" || severity === "severe" || severity === "moderate";
+  const isElevated = isElevatedSeverity(severity);
+  const isHighRisk = isHighRiskSeverity(severity);
 
-  // 2. Which members need attention?
+  const allPlanCards = dailyPlan
+    ? [
+        ...dailyPlan.morningPlan,
+        ...dailyPlan.afternoonPlan,
+        ...dailyPlan.eveningPlan,
+        ...dailyPlan.nightPlan,
+      ]
+    : [];
+
   const memberStatuses = profile.members.map((m) => {
-    const isChild = m.ageGroup.startsWith("child") || m.role === "child";
-    const isSenior = m.ageGroup === "senior_60_plus" || m.role === "senior_citizen";
+    const isChild = isChildMember(m);
+    const isSenior = isSeniorMember(m);
     const isWorker = m.role === "working_professional";
 
     let attention: "High Attention" | "Moderate Attention" | "Routine Care" = "Routine Care";
@@ -74,19 +92,11 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
     } else if (isChild && isElevated) {
       attention = severity === "moderate" ? "Moderate Attention" : "High Attention";
       reason = `School travel & ${m.routine.outdoorPlayTime ?? "evening"} outdoor play`;
-    } else if (isWorker && (severity === "poor" || severity === "very_poor" || severity === "severe")) {
+    } else if (isWorker && isHighRisk) {
       attention = "Moderate Attention";
       reason = `${m.routine.commuteDistanceKm ?? 10} km ${m.routine.commuteMode?.replace("_", " ") ?? "commute"} exposure`;
     }
 
-    const allPlanCards = dailyPlan
-      ? [
-          ...dailyPlan.morningPlan,
-          ...dailyPlan.afternoonPlan,
-          ...dailyPlan.eveningPlan,
-          ...dailyPlan.nightPlan,
-        ]
-      : [];
     const firstActionForMember = allPlanCards.find((c) => c.targetMemberIds.includes(m.id));
 
     return {
@@ -97,7 +107,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
     };
   });
 
-  // 4. Next immediate useful action
   const nextUsefulAction = dailyPlan?.priorityActions[0] ?? null;
 
   function launchCompetitionDemoScenario(useSimulatedSmog: boolean) {
@@ -109,7 +118,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
 
   return (
     <div className="space-y-6">
-      {/* Onboarding CTA banner if profile not yet personalized by user */}
       {!profile.onboardingCompleted && (
         <section className="rounded-2xl border border-teal-300 bg-gradient-to-r from-teal-50 via-sky-50 to-emerald-50 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -229,7 +237,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
 
         {/* Questions 2, 3 & 4 Above-the-Fold Grid */}
         <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 lg:grid-cols-3">
-          {/* 2. Which members need attention? */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
               <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
@@ -261,7 +268,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             </ul>
           </div>
 
-          {/* 3. What should each person do? */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
@@ -289,7 +295,6 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
             </ul>
           </div>
 
-          {/* 4. What is the next useful action? */}
           <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 flex flex-col justify-between">
             <div>
               <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-900">
@@ -335,70 +340,14 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
         </div>
       </section>
 
-      {/* Competition Demonstration Journey (Part 8) */}
       {showDemoGuide && (
-        <section className="rounded-2xl border border-sky-300 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
-                Competition Demonstration Journey
-              </span>
-              <h2 className="text-base font-bold text-slate-900">
-                7-Step Walkthrough ({demoMode ? "Winter Smog Fixture Mode" : "Live Environmental Data Mode"})
-              </h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => launchCompetitionDemoScenario(false)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold border ${
-                  !demoMode
-                    ? "bg-teal-600 text-white border-teal-600"
-                    : "bg-white text-slate-700 border-slate-300"
-                }`}
-              >
-                Use Live CPCB/Open-Meteo Data
-              </button>
-              <button
-                type="button"
-                onClick={() => launchCompetitionDemoScenario(true)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold border ${
-                  demoMode
-                    ? "bg-amber-600 text-white border-amber-600"
-                    : "bg-white text-amber-900 border-amber-300"
-                }`}
-              >
-                Preview Winter Smog Fixture
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            {[
-              { step: "1. Household Onboarding", desc: "Capture members, commutes, school timings & indoor setup", action: onStartOnboarding, cta: "Open Wizard" },
-              { step: "2. Live Observations", desc: "CPCB / OpenAQ ground stations separated from forecasts", action: () => onNavigate("air_quality"), cta: "Air Quality" },
-              { step: "3. Vulnerable Members", desc: "Identifies child (8 yrs) & grandmother (68 yrs) automatically", action: () => onNavigate("household"), cta: "Household" },
-              { step: "4. Morning–Night Plan", desc: "Coordinated family actions + Clean-Air Windows", action: () => onNavigate("daily_plan"), cta: "Daily Plan" },
-              { step: "5. Indoor Protection", desc: "Ventilation advisor + US EPA CADR/ACH purifier sizing", action: () => onNavigate("indoor_air"), cta: "Indoor Air" },
-              { step: "6. Sustainable Impact", desc: "WRI India CO₂e calculator separate from personal exposure", action: () => onNavigate("sustainable"), cta: "Sustainable" },
-              { step: "7. Explainable Gemini AI", desc: "Ask why actions were chosen grounded in live context", action: () => onAskAi("Why did UrbanBreathing prioritize indoor protection for Grandmother and Aarav today?"), cta: "Ask AI Why" },
-            ].map((item) => (
-              <div key={item.step} className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col justify-between">
-                <div>
-                  <p className="font-bold text-slate-900">{item.step}</p>
-                  <p className="mt-1 text-slate-600">{item.desc}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={item.action}
-                  className="mt-2.5 self-start text-xs font-semibold text-teal-700 hover:underline"
-                >
-                  {item.cta} →
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
+        <DemoTourSection
+          demoMode={demoMode}
+          onLaunchDemo={launchCompetitionDemoScenario}
+          onStartOnboarding={onStartOnboarding}
+          onNavigate={onNavigate}
+          onAskAi={onAskAi}
+        />
       )}
 
       {/* Next Recommended Clean-Air Window + Indoor Quick Status */}
@@ -436,7 +385,7 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Wind className="h-4 w-4 text-teal-600" />
-              Indoor Air & Ventilation Status
+              Indoor Air &amp; Ventilation Status
             </h2>
             <button
               type="button"
@@ -478,74 +427,19 @@ export function HomeDashboard({ onNavigate, onStartOnboarding, onAskAi }: Props)
         </div>
       </section>
 
-      {/* The 5 Questions UrbanBreathing Answers */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-bold text-slate-900">{t.home.fiveQuestionsTitle}</h2>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            {
-              q: "1. What is happening right now?",
-              a:
-                obs?.dataType === "observation"
-                  ? `${obs.source}: ${obs.category}`
-                  : "Forecast active; check Air Quality tab",
-              nav: "air_quality" as NavSectionId,
-              icon: Activity,
-            },
-            {
-              q: "2. How does it affect our routine?",
-              a: `${profile.members.length} family profile(s) mapped`,
-              nav: "household" as NavSectionId,
-              icon: Users,
-            },
-            {
-              q: "3. What should each member do?",
-              a: `${(dailyPlan?.morningPlan.length ?? 0) + (dailyPlan?.eveningPlan.length ?? 0)} scheduled actions`,
-              nav: "daily_plan" as NavSectionId,
-              icon: CalendarCheck2,
-            },
-            {
-              q: "4. How to clean indoor air?",
-              a: ventilationAdvice?.headline ?? "Room & CADR guide",
-              nav: "indoor_air" as NavSectionId,
-              icon: Wind,
-            },
-            {
-              q: "5. What sustainable choices help?",
-              a: "Commute & home impact math",
-              nav: "sustainable" as NavSectionId,
-              icon: Leaf,
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.q}
-                type="button"
-                onClick={() => onNavigate(item.nav)}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
-              >
-                <div>
-                  <Icon className="h-4 w-4 text-teal-700" />
-                  <p className="mt-2 text-xs font-bold text-slate-900">{item.q}</p>
-                </div>
-                <p className="mt-2 text-xs text-slate-600">{item.a}</p>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate("assistant")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
-          >
-            <Bot className="h-4 w-4" />
-            {t.home.quickJumpAi}
-          </button>
-        </div>
-      </section>
+      <FiveQuestionsSection
+        title={t.home.fiveQuestionsTitle}
+        quickJumpAiLabel={t.home.quickJumpAi}
+        observationSummary={
+          obs?.dataType === "observation"
+            ? `${obs.source}: ${obs.category}`
+            : "Forecast active; check Air Quality tab"
+        }
+        memberCount={profile.members.length}
+        scheduledActionsCount={(dailyPlan?.morningPlan.length ?? 0) + (dailyPlan?.eveningPlan.length ?? 0)}
+        ventilationHeadline={ventilationAdvice?.headline ?? "Room & CADR guide"}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

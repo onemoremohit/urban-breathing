@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getConfiguredGeminiModel, isGeminiConfigured } from "@/lib/ai/gemini-service";
 
+/**
+ * GET /api/health
+ * Reports server readiness and boolean provider configuration status without exposing secrets.
+ */
 export async function GET() {
   return NextResponse.json({
     status: "ok",

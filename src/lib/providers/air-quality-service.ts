@@ -12,7 +12,8 @@ import { WAQIProvider } from "@/lib/providers/waqi";
 import { OpenAQProvider } from "@/lib/providers/openaq";
 import { OpenMeteoProvider } from "@/lib/providers/openmeteo";
 
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes server cache
+/** Server-side cache TTL — 10 minutes to avoid excessive upstream API calls. */
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface CacheEntry {
   expiresAt: number;
@@ -21,6 +22,7 @@ interface CacheEntry {
 
 const memoryCache = new Map<string, CacheEntry>();
 
+/** Creates a PollutantMap with all readings set to null (unavailable). */
 function emptyPollutantMap(): PollutantMap {
   return {
     pm25: { value: null, unit: "µg/m³" },
@@ -32,6 +34,7 @@ function emptyPollutantMap(): PollutantMap {
   };
 }
 
+/** Merges a partial pollutant map onto a null-filled base map. */
 export function mergePollutants(partial: Partial<PollutantMap> | null): PollutantMap {
   const base = emptyPollutantMap();
   if (!partial) return base;
@@ -72,6 +75,10 @@ export function selectBestObservation(candidates: ProviderFetchResult[]): Provid
   return valid[0];
 }
 
+/**
+ * Coordinates parallel station observations (CPCB, WAQI, OpenAQ v3) and
+ * Open-Meteo hourly forecasts with a 10-minute in-memory server cache.
+ */
 export class AirQualityService {
   private cpcb = new CPCBProvider();
   private waqi = new WAQIProvider();
@@ -155,6 +162,7 @@ export class AirQualityService {
   }
 }
 
+/** Clears the in-memory air-quality response cache (primarily used in tests). */
 export function clearAirQualityCache() {
   memoryCache.clear();
 }
