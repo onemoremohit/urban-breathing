@@ -1,3 +1,9 @@
+export function redactSecrets(input: string): string {
+  return input
+    .replace(/(api-key|apikey|token|key)=([^&\s]+)/gi, "$1=[REDACTED]")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]");
+}
+
 export async function fetchJsonWithTimeout<T>(
   url: string,
   options: RequestInit & { timeoutMs?: number; retries?: number } = {}
@@ -22,7 +28,8 @@ export async function fetchJsonWithTimeout<T>(
       return (await res.json()) as T;
     } catch (err) {
       clearTimeout(timer);
-      lastError = err instanceof Error ? err : new Error(String(err));
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      lastError = new Error(redactSecrets(rawMsg));
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
       }
@@ -49,12 +56,16 @@ export function haversineDistanceKm(
 }
 
 export function logServerEvent(level: "info" | "warn" | "error", event: string, meta?: Record<string, unknown>) {
-  // Structured logging without any personal household profile details or secret keys
+  const safeMeta = meta
+    ? Object.fromEntries(
+        Object.entries(meta).map(([k, v]) => [k, typeof v === "string" ? redactSecrets(v) : v])
+      )
+    : undefined;
   const entry = {
     ts: new Date().toISOString(),
     level,
     event,
-    ...(meta ? { meta } : {}),
+    ...(safeMeta ? { meta: safeMeta } : {}),
   };
   if (level === "error") {
     console.error(JSON.stringify(entry));

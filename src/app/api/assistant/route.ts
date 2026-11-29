@@ -2,24 +2,46 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { AirQualityBundle, HouseholdProfile, LanguageCode } from "@/types/domain";
 import { askUrbanBreathingAssistant } from "@/lib/ai/gemini-service";
+import { checkRateLimit, getClientIp, isPayloadTooLarge } from "@/lib/security/rate-limit";
 
 const AssistantRequestSchema = z.object({
-  question: z.string().min(1).max(1500),
+  question: z.string().trim().min(1).max(1000),
   history: z
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        text: z.string(),
+        text: z.string().max(1500),
       })
     )
+    .max(12)
     .optional()
     .default([]),
-  profile: z.record(z.unknown()),
+  profile: z.object({
+    location: z.object({
+      city: z.string().min(1).max(100),
+      state: z.string().max(100).optional(),
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+    }).passthrough(),
+    members: z.array(z.record(z.unknown())).max(15),
+  }).passthrough(),
   airQuality: z.record(z.unknown()),
   language: z.enum(["en", "hi"]).optional().default("en"),
 });
 
 export async function POST(req: NextRequest) {
+  if (isPayloadTooLarge(req, 128 * 1024)) {
+    return NextResponse.json({ error: "Request payload too large" }, { status: 413 });
+  }
+
+  const rl = checkRateLimit(`assistant:${getClientIp(req)}`, 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many assistant requests. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   try {
     const body = await req.json();
     const parsed = AssistantRequestSchema.safeParse(body);
@@ -37,6 +59,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch {
-    return NextResponse.json({ error: "Assistant request failed" }, { status: 500 });
+    return NextResponse.json({ error: "Assistant request failed safely." }, { status: 500 });
   }
 }

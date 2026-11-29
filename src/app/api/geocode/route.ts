@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { OpenMeteoProvider } from "@/lib/providers/openmeteo";
 import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const geocoder = new OpenMeteoProvider();
 
 export async function GET(req: NextRequest) {
-  const query = req.nextUrl.searchParams.get("q")?.trim() ?? "";
+  const rl = checkRateLimit(`geocode:${getClientIp(req)}`, 60, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many location searches. Please wait briefly." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
+  const query = (req.nextUrl.searchParams.get("q")?.trim() ?? "").slice(0, 80);
 
   if (!query) {
     return NextResponse.json({ results: CURATED_INDIAN_CITIES, source: "curated" });

@@ -26,6 +26,20 @@ body {
   outline-offset: 2px;
 }
 
+/* Explicit high-contrast accessibility mode */
+[data-high-contrast="true"] {
+  --bg-canvas: #ffffff;
+  color: #020617;
+}
+[data-high-contrast="true"] .border-slate-200,
+[data-high-contrast="true"] .border-slate-300 {
+  border-color: #334155 !important;
+}
+[data-high-contrast="true"] .text-slate-500,
+[data-high-contrast="true"] .text-slate-600 {
+  color: #1e293b !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

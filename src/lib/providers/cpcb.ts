@@ -11,7 +11,7 @@ import { fetchJsonWithTimeout, haversineDistanceKm, logServerEvent } from "@/lib
 /**
  * Live data.gov.in resource 3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69
  * ("Real time Air Quality Index from various locations")
- * returns `min_value`, `max_value`, `avg_value` (which are CPCB AQI sub-indices 0–500).
+ * returns `min_value`, `max_value`, `avg_value` (CPCB NAQI pollutant sub-indices 0–500).
  * We also accept `pollutant_min`/`pollutant_max`/`pollutant_avg` defensively.
  */
 const CPCBRecordSchema = z.object({
@@ -45,6 +45,8 @@ export interface ProviderFetchResult {
 
 const CPCB_RESOURCE_URL =
   "https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69";
+
+const MAX_TIMESTAMP_SKEW_MS = 3 * 3600 * 1000; // Do not mix pollutant readings >3h apart at a station
 
 export class CPCBProvider {
   async fetchObservation(location: LocationProfile): Promise<ProviderFetchResult> {
@@ -106,6 +108,7 @@ export function normalizeCPCBRecords(
   records: z.infer<typeof CPCBRecordSchema>[],
   location: LocationProfile
 ): ProviderFetchResult {
+  // Never mix records across different stations
   const byStation = new Map<string, z.infer<typeof CPCBRecordSchema>[]>();
   for (const r of records) {
     const st = r.station?.trim();
@@ -128,7 +131,9 @@ export function normalizeCPCBRecords(
         ? haversineDistanceKm(location.latitude, location.longitude, lat, lon)
         : null;
 
-    const validRecs = recs.filter((r) => parseNumber(r.avg_value ?? r.pollutant_avg) !== null);
+    // Only consider records with compatible timestamps (within 3h of station's newest timestamp)
+    const compatible = filterCompatibleTimestampRecords(recs);
+    const validRecs = compatible.filter((r) => parseValidSubIndex(r.avg_value ?? r.pollutant_avg) !== null);
     const hasPm = validRecs.some((r) => {
       const id = (r.pollutant_id ?? "").toUpperCase();
       return id === "PM2.5" || id === "PM25" || id === "PM10";
@@ -140,7 +145,7 @@ export function normalizeCPCBRecords(
     if (score > bestScore) {
       bestScore = score;
       bestStationName = stationName;
-      bestRecords = recs;
+      bestRecords = compatible;
       bestDistance = dist;
     }
   }
@@ -161,9 +166,10 @@ export function normalizeCPCBRecords(
   const pollutants: Partial<PollutantMap> = {};
   const validSubIndices: Array<{ key: string; subIndex: number }> = [];
   let latestTimestamp: string | null = null;
+  const stationCity = bestRecords[0]?.city?.trim() || location.city;
 
   for (const rec of bestRecords) {
-    const val = parseNumber(rec.avg_value ?? rec.pollutant_avg);
+    const val = parseValidSubIndex(rec.avg_value ?? rec.pollutant_avg);
     const id = (rec.pollutant_id ?? "").toUpperCase();
     const ts = parseCPCBTimestamp(rec.last_update);
     if (ts && (!latestTimestamp || ts > latestTimestamp)) {
@@ -213,12 +219,17 @@ export function normalizeCPCBRecords(
   const dominantPollutant =
     validSubIndices.length > 0 ? formatPollutantLabel(validSubIndices[0].key) : null;
 
+  const localityScope: "within_city" | "nearest_regional" =
+    bestDistance === null || bestDistance <= 15 ? "within_city" : "nearest_regional";
+
   return {
     observation: {
       source: "CPCB (data.gov.in)",
       sourceId: "cpcb",
       station: bestStationName,
+      stationCity,
       stationDistanceKm: bestDistance,
+      localityScope,
       timestamp: latestTimestamp,
       dataType: "observation",
       aqi: officialAqi,
@@ -233,8 +244,8 @@ export function normalizeCPCBRecords(
       ],
       limitations:
         officialAqi !== null
-          ? "Derived from CPCB data.gov.in pollutant sub-indices (avg_value on 0–500 India NAQI sub-index scale; overall AQI = max sub-index across ≥3 pollutants including PM2.5/PM10)."
-          : "Station reported fewer than 3 pollutants or lacks PM2.5/PM10; overall India CPCB AQI cannot be published under CPCB rules.",
+          ? "Derived from CPCB data.gov.in pollutant sub-indices (avg_value on 0–500 India NAQI sub-index scale, not raw µg/m³; overall AQI = max sub-index across ≥3 pollutants including PM2.5/PM10 with compatible timestamps)."
+          : "Station reported fewer than 3 pollutants with compatible timestamps or lacks PM2.5/PM10; overall India CPCB AQI is not manufactured under CPCB rules.",
     },
     pollutants,
     diagnostic: {
@@ -249,10 +260,32 @@ export function normalizeCPCBRecords(
   };
 }
 
-function parseNumber(val: string | number | null | undefined): number | null {
+function filterCompatibleTimestampRecords(
+  recs: z.infer<typeof CPCBRecordSchema>[]
+): z.infer<typeof CPCBRecordSchema>[] {
+  const parsedMs = recs
+    .map((r) => {
+      const iso = parseCPCBTimestamp(r.last_update);
+      return iso ? Date.parse(iso) : NaN;
+    })
+    .filter((ms) => !Number.isNaN(ms));
+
+  if (parsedMs.length === 0) return recs;
+  const maxMs = Math.max(...parsedMs);
+
+  return recs.filter((r) => {
+    const iso = parseCPCBTimestamp(r.last_update);
+    if (!iso) return false;
+    const ms = Date.parse(iso);
+    return maxMs - ms <= MAX_TIMESTAMP_SKEW_MS;
+  });
+}
+
+function parseValidSubIndex(val: string | number | null | undefined): number | null {
   if (val === null || val === undefined || val === "" || val === "NA") return null;
   const n = Number(val);
-  return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
+  if (!Number.isFinite(n) || n < 0 || n > 500) return null;
+  return Math.round(n * 10) / 10;
 }
 
 function parseCPCBTimestamp(raw: string | undefined): string | null {

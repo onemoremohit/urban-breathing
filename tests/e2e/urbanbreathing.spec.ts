@@ -13,6 +13,18 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
     await page.goto("/");
     await expect(page.getByText("UrbanBreathing").locator("visible=true").first()).toBeVisible();
 
+    // Verify 4-Answer Competition First Screen
+    await expect(page.getByText(/1\. What's Happening to the Air Today/i)).toBeVisible();
+    await expect(page.getByText(/2\. Household Members Needing Attention/i)).toBeVisible();
+    await expect(page.getByText(/3\. What Each Person Should Do/i)).toBeVisible();
+    await expect(page.getByText(/4\. Next Useful Action Right Now/i)).toBeVisible();
+
+    // Open Competition Demo Tour briefly and test marking an action completed
+    await page.getByRole("button", { name: /Competition Demo Tour/i }).click();
+    await expect(page.getByText(/7-Step Walkthrough/i)).toBeVisible();
+    await page.getByRole("button", { name: "Mark Completed" }).first().click();
+    await expect(page.getByRole("button", { name: "Completed" }).first()).toBeVisible();
+
     // 1. Start onboarding wizard from Home CTA
     await page.getByRole("button", { name: /Setup Household Profile/i }).click();
     await expect(page.getByText("Where does your household live?")).toBeVisible();
@@ -57,6 +69,15 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
     await page.getByRole("button", { name: "AI Assistant", exact: true }).locator("visible=true").first().click();
     await page.getByRole("button", { name: "When should I open my windows?" }).click();
     await expect(page.getByText(/UrbanBreathing AI \(Gemini/i).first()).toBeVisible({ timeout: 45000 });
+
+    // 8. Navigate to Settings, verify High Contrast & Large Text accessibility toggles + zero horizontal overflow
+    await page.getByRole("button", { name: "Settings", exact: true }).locator("visible=true").first().click();
+    await page.getByRole("checkbox", { name: /High Contrast/i }).check();
+    await expect(page.locator('[data-high-contrast="true"]')).toBeVisible();
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 2
+    );
+    expect(hasHorizontalOverflow).toBe(false);
 
     expect(consoleErrors).toEqual([]);
   });

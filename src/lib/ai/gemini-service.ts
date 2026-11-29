@@ -10,8 +10,10 @@ import { AI_SYSTEM_SAFETY_RULES, enforceSafetyLanguage } from "@/lib/engine/safe
 import { AUTHORITATIVE_SOURCES } from "@/lib/knowledge/sources";
 import { logServerEvent } from "@/lib/providers/http";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const FALLBACK_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-3-flash-preview"];
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+// Verified fallback if GEMINI_MODEL is explicitly overridden to another model (e.g. gemini-3.8-flash)
+export const VERIFIED_SECONDARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const FALLBACK_GEMINI_MODELS = [VERIFIED_SECONDARY_GEMINI_MODEL];
 
 export const GeminiPlanRefinementSchema = z.object({
   greeting: z.string().min(5).max(400),
@@ -66,30 +68,40 @@ async function generateWithModelFallback(
 
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
-    try {
-      const response = await Promise.race([
-        client.models.generateContent({ model, contents, config }),
-        new Promise<never>((_, rej) =>
-          setTimeout(() => rej(new Error(`TIMEOUT_12S on ${model}`)), 12000)
-        ),
-      ]);
-      const text = response.text?.trim() ?? "";
-      if (!text) throw new Error(`Empty response from ${model}`);
-      return {
-        text,
-        modelUsed: model,
-        primaryModelNote: i > 0 ? primaryErrorMsg : undefined,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (i === 0) {
-        primaryErrorMsg = `${primary} returned transient error (${msg})`;
+    const maxAttempts = model === "gemini-3.5-flash-lite" ? 2 : 1;
+    // Fast 4.5s timeout on non-default models to avoid blocking Vercel serverless functions
+    const timeoutMs = model === "gemini-3.5-flash-lite" ? 8000 : 4500;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await Promise.race([
+          client.models.generateContent({ model, contents, config }),
+          new Promise<never>((_, rej) =>
+            setTimeout(() => rej(new Error(`TIMEOUT_${timeoutMs}MS on ${model}`)), timeoutMs)
+          ),
+        ]);
+        const text = response.text?.trim() ?? "";
+        if (!text) throw new Error(`Empty response from ${model}`);
+        return {
+          text,
+          modelUsed: model,
+          primaryModelNote: i > 0 ? primaryErrorMsg : undefined,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (i === 0 && attempt === 1) {
+          primaryErrorMsg = `${primary} returned transient error (${msg})`;
+        }
+        if (attempt < maxAttempts && isTransientCapacityError(err)) {
+          await new Promise((r) => setTimeout(r, 400 * attempt));
+          continue;
+        }
+        if (i < candidates.length - 1 && isTransientCapacityError(err)) {
+          logServerEvent("warn", "gemini_model_fallback", { primary, next: candidates[i + 1] });
+          break;
+        }
+        throw err;
       }
-      if (i < candidates.length - 1 && isTransientCapacityError(err)) {
-        logServerEvent("warn", "gemini_model_fallback", { primary, next: candidates[i + 1] });
-        continue;
-      }
-      throw err;
     }
   }
   throw new Error(primaryErrorMsg || "All Gemini models failed");
@@ -177,7 +189,7 @@ Only refine the wording of existing card IDs provided below; do not invent new m
 Context JSON:
 ${JSON.stringify(compactContext)}`;
 
-    const { text: rawText } = await generateWithModelFallback(client, prompt, {
+    const { text: rawText, modelUsed, primaryModelNote } = await generateWithModelFallback(client, prompt, {
       responseMimeType: "application/json",
       temperature: 0.3,
     });
@@ -192,6 +204,7 @@ ${JSON.stringify(compactContext)}`;
       return {
         ...deterministicPlan,
         aiEnhanced: false,
+        modelUsed,
         aiUnavailableReason: "AI response did not pass schema validation; deterministic plan preserved.",
       };
     }
@@ -222,6 +235,8 @@ ${JSON.stringify(compactContext)}`;
     return {
       ...deterministicPlan,
       aiEnhanced: true,
+      modelUsed,
+      ...(primaryModelNote ? { aiUnavailableReason: primaryModelNote } : {}),
       greeting: enforceSafetyLanguage(validated.data.greeting),
       dailySummary: enforceSafetyLanguage(validated.data.dailySummary),
       priorityActions: priorityActions.length > 0 ? priorityActions : deterministicPlan.priorityActions,

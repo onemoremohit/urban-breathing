@@ -7,6 +7,7 @@ import {
   evaluateFreshness,
 } from "@/lib/engine/aqi";
 import { normalizeCPCBRecords } from "@/lib/providers/cpcb";
+import { selectRelevantOpenAQStation } from "@/lib/providers/openaq";
 import { normalizeWAQIData } from "@/lib/providers/waqi";
 import { selectBestObservation } from "@/lib/providers/air-quality-service";
 import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
@@ -139,6 +140,96 @@ describe("Provider Normalization & Priority Selection", () => {
     expect(res.observation?.category).toBe("Very Poor");
     expect(res.observation?.dominantPollutant).toBe("PM2.5");
     expect(res.pollutants?.pm25?.unit).toBe("CPCB Sub-Index");
+  });
+
+  it("rejects incompatible timestamps (>3h skew) and out-of-range sub-indices at a CPCB station", () => {
+    const res = normalizeCPCBRecords(
+      [
+        {
+          station: "Test Station, Delhi",
+          latitude: "28.61",
+          longitude: "77.21",
+          pollutant_id: "PM2.5",
+          avg_value: "210",
+          last_update: "29-11-2026 18:00:00",
+        },
+        {
+          station: "Test Station, Delhi",
+          latitude: "28.61",
+          longitude: "77.21",
+          pollutant_id: "PM10",
+          avg_value: "180",
+          last_update: "29-11-2026 18:00:00",
+        },
+        {
+          station: "Test Station, Delhi",
+          latitude: "28.61",
+          longitude: "77.21",
+          pollutant_id: "NO2",
+          avg_value: "65",
+          last_update: "29-11-2026 08:00:00", // 10 hours older — incompatible!
+        },
+        {
+          station: "Test Station, Delhi",
+          latitude: "28.61",
+          longitude: "77.21",
+          pollutant_id: "SO2",
+          avg_value: "999", // Invalid (>500)
+          last_update: "29-11-2026 18:00:00",
+        },
+      ],
+      delhi
+    );
+
+    // Only PM2.5 and PM10 remain compatible & valid (2 pollutants < 3), so official CPCB AQI must NOT be published
+    expect(res.pollutants?.no2).toBeUndefined();
+    expect(res.pollutants?.so2?.value).toBeNull();
+    expect(res.observation?.aqi).toBeNull();
+  });
+
+  it("filters OpenAQ stations by maximum 25km radius and distinguishes within_city vs nearest_regional", () => {
+    const now = Date.now();
+    const recentIso = new Date(now - 3600000).toISOString();
+
+    // All stations too far (>25 km) -> returns null
+    const farOnly = selectRelevantOpenAQStation(
+      [
+        {
+          id: 1,
+          name: "Far Station",
+          coordinates: { latitude: 29.2, longitude: 77.8 }, // > 80 km from Delhi
+          datetimeLast: { utc: recentIso },
+        },
+      ],
+      delhi,
+      now
+    );
+    expect(farOnly).toBeNull();
+
+    // Mix of regional (18 km) and in-city (4 km) -> chooses within_city
+    const mixed = selectRelevantOpenAQStation(
+      [
+        {
+          id: 2,
+          name: "Regional Station",
+          coordinates: { latitude: 28.77, longitude: 77.28 }, // ~18.7 km
+          datetimeLast: { utc: recentIso },
+          sensors: [{ id: 1, parameter: { id: 2, name: "pm25", units: "µg/m³" } }],
+        },
+        {
+          id: 3,
+          name: "City Core Station",
+          coordinates: { latitude: 28.63, longitude: 77.22 }, // ~2.1 km
+          datetimeLast: { utc: recentIso },
+          sensors: [{ id: 2, parameter: { id: 2, name: "pm25", units: "µg/m³" } }],
+        },
+      ],
+      delhi,
+      now
+    );
+    expect(mixed?.station.id).toBe(3);
+    expect(mixed?.localityScope).toBe("within_city");
+    expect(mixed?.distanceKm).toBeLessThan(12);
   });
 
   it("normalizes WAQI data strictly as US EPA scale without mislabelling as CPCB", () => {

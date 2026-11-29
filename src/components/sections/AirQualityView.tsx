@@ -103,9 +103,21 @@ export function AirQualityView() {
               <div className="text-xs text-slate-600">
                 <span>
                   <strong>Station:</strong> {obs.station}
+                  {obs.stationCity ? `, ${obs.stationCity}` : ""}
                   {obs.stationDistanceKm !== null && obs.stationDistanceKm !== undefined
-                    ? ` (${obs.stationDistanceKm} km away)`
+                    ? ` (${obs.stationDistanceKm} km away`
                     : ""}
+                  {obs.localityScope && obs.localityScope !== "unavailable"
+                    ? ` — ${obs.localityScope === "within_city" ? "within city" : "nearest regional station"}`
+                    : ""}
+                  {obs.stationDistanceKm !== null && obs.stationDistanceKm !== undefined ? ")" : ""}
+                </span>
+                <span className="mx-2">•</span>
+                <span>
+                  <strong>Observed:</strong>{" "}
+                  {obs.timestamp
+                    ? new Date(obs.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+                    : "Unavailable"}
                 </span>
                 <span className="mx-2">•</span>
                 <span>

@@ -151,7 +151,10 @@ export function AssistantView() {
       </div>
 
       {/* Chat Log */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4 min-h-[280px]">
+      <div
+        aria-live="polite"
+        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4 min-h-[280px]"
+      >
         {messages.length === 0 ? (
           <div className="py-10 text-center text-sm text-slate-500">
             Select any question above or type your own question below to get personalized guidance for{" "}
@@ -211,6 +214,7 @@ export function AssistantView() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={t.assistant.placeholder}
+            aria-label="Ask UrbanBreathing AI a question"
             className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:outline-none"
           />
           <button

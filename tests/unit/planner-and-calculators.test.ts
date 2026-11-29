@@ -47,6 +47,99 @@ describe("Persona Personalization & Multi-Generational Daily Planner", () => {
     expect(allMultiIds).toContain("commute");
     expect(allMultiIds).toContain("child_outdoor");
     expect(allMultiIds).toContain("senior_protection");
+    expect(allMultiIds).toContain("errands");
+
+    // Verify all 4 plans have distinct titles, costs/timings, and explainable limitations
+    expect(workerPlan.priorityActions[0].id).not.toBe(seniorPlan.priorityActions[0].id);
+    expect(parentPlan.eveningPlan[0].title).not.toBe(workerPlan.eveningPlan[0].title);
+    expect(multiPlan.afternoonPlan.some((c) => c.id === "household-coordinated-errands")).toBe(true);
+    expect(multiPlan.morningPlan[0].limitations).toBeTruthy();
+  });
+
+  it("adapts recommendations to free_only budget and cleaner air severity", () => {
+    const cleanBundle = {
+      ...smogBundle,
+      observation: { ...smogBundle.observation, aqi: 42, category: "Good" },
+      pollutants: { ...smogBundle.pollutants, pm25: { value: 22, unit: "µg/m³" } },
+    };
+    const lowAirPlan = buildDeterministicDailyPlan(
+      createProfileFromPreset("working_professional", delhi),
+      cleanBundle
+    );
+    const highAirPlan = buildDeterministicDailyPlan(
+      createProfileFromPreset("working_professional", delhi),
+      smogBundle
+    );
+    expect(lowAirPlan.morningPlan[0].priority).toBe("low");
+    expect(highAirPlan.morningPlan[0].priority).toBe("high");
+    expect(highAirPlan.morningPlan[0].cost).toBe("Free");
+  });
+
+  it("ensures every recommendation card across all 4 personas has complete explainability and limitations", () => {
+    for (const key of [
+      "working_professional",
+      "parent_school_child",
+      "senior_citizen",
+      "multi_generational",
+    ] as const) {
+      const plan = buildDeterministicDailyPlan(createProfileFromPreset(key, delhi), smogBundle);
+      const cards = [
+        ...plan.morningPlan,
+        ...plan.afternoonPlan,
+        ...plan.eveningPlan,
+        ...plan.nightPlan,
+      ];
+      expect(cards.length).toBeGreaterThanOrEqual(4);
+      for (const c of cards) {
+        expect(c.what.length).toBeGreaterThan(5);
+        expect(c.how.length).toBeGreaterThan(5);
+        expect(c.why.length).toBeGreaterThan(5);
+        expect(c.todaysContext.length).toBeGreaterThan(5);
+        expect(c.benefit.length).toBeGreaterThan(5);
+        expect(c.cost).toBeTruthy();
+        expect(c.effort).toBeTruthy();
+        expect(c.confidence).toBeTruthy();
+        expect(c.limitations?.length).toBeGreaterThan(10);
+        expect(c.source.length).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it("handles unavailable station observation and missing forecast gracefully without fabricating readings", () => {
+    const unavailableBundle = {
+      ...smogBundle,
+      observation: {
+        ...smogBundle.observation,
+        source: "Unavailable" as const,
+        sourceId: "none" as const,
+        station: "No active station",
+        timestamp: null,
+        dataType: "unavailable" as const,
+        aqi: null,
+        category: "Unavailable",
+      },
+      pollutants: {
+        pm25: { value: null, unit: "µg/m³" },
+        pm10: { value: null, unit: "µg/m³" },
+        no2: { value: null, unit: "µg/m³" },
+        so2: { value: null, unit: "µg/m³" },
+        co: { value: null, unit: "mg/m³" },
+        o3: { value: null, unit: "µg/m³" },
+      },
+      freshness: "unavailable" as const,
+      forecast: {
+        ...smogBundle.forecast,
+        hours: [],
+        unavailableReason: "Timeout",
+      },
+      cleanAirWindows: [],
+    };
+    const plan = buildDeterministicDailyPlan(
+      createProfileFromPreset("multi_generational", delhi),
+      unavailableBundle
+    );
+    expect(plan.dailySummary.toLowerCase()).toContain("unavailable");
+    expect(analyzeCleanAirWindows([])).toEqual([]);
   });
 
   it("summarizes household composition accurately", () => {

@@ -17,20 +17,22 @@ UrbanBreathing uses a **Hybrid Environmental Intelligence Architecture** impleme
 
 3. **Deterministic Core Engine (`src/lib/engine/`)**
    - `aqi.ts`: Strict separation of India CPCB AQI, US AQI, European AQI; official CPCB sub-index piecewise linear interpolation; dominant pollutant detection; freshness evaluation.
-   - `planner.ts`: Persona-aware and multi-generational daily plan generator (Morning, Afternoon, Evening, Night) + Clean-Air Window analyzer.
+   - `planner.ts`: Persona-aware and multi-generational daily plan generator (Morning, Afternoon, Evening, Night) with budget adaptation, coordinated household actions, explainability/limitations fields, and Clean-Air Window analyzer.
    - `indoor.ts`: Room-by-room indoor protection engine, Outdoor-vs-Indoor Ventilation Advisor, transparent CADR/ACH purifier calculator.
    - `sustainability.ts`: Personalized transport & household alternatives + WRI India emission factor impact calculator (strictly separating emissions avoided from personal exposure).
    - `safety.ts`: Hard safety guardrails (never claim "completely safe", never recommend ozone purifiers, never give medical diagnoses).
 
 4. **Air Quality Data Provider Layer (`src/lib/providers/`)**
-   - Unified `AirQualityObservationProvider` interface + `ForecastProvider` interface.
-   - `CPCBProvider`, `WAQIProvider`, `OpenAQProvider`, `OpenMeteoProvider`.
+   - `CPCBProvider` (primary official India CPCB sub-indices via `data.gov.in`, enforcing `>=3` pollutants + PM2.5/PM10 and `<=3h` timestamp compatibility per station).
+   - `OpenAQProvider` (secondary station fallback with `25 km` maximum geographic relevance filter, `within_city` vs `nearest_regional` labelling, and active-sensor freshness filtering).
+   - `WAQIProvider` (optional; intentionally skipped when `WAQI_API_TOKEN` is unconfigured).
+   - `OpenMeteoProvider` (hourly CAMS air quality forecast and Indian geocoding, strictly separated from station observations).
    - In-memory TTL cache, `AbortController` timeouts, bounded retries, Zod validation of external payloads, and structured server logging without PII.
 
 5. **Generative AI & Knowledge Layer (`src/lib/ai/`, `src/lib/knowledge/`)**
-   - `@google/genai` server-only client reading `GEMINI_API_KEY` and `GEMINI_MODEL`.
+   - `@google/genai` server-only client reading `GEMINI_API_KEY` and `GEMINI_MODEL` (primary `gemini-3.8-flash`, verified secondary `gemini-3.5-flash-lite` on transient `503`/`429`/timeout errors).
    - Grounded system instructions and Zod-validated JSON schemas.
-   - Automatic graceful degradation to deterministic plans when credentials are missing or API errors occur.
+   - Automatic graceful degradation to deterministic plans when credentials are missing or upstream models hit capacity/rate limits.
 
 ---
 

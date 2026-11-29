@@ -103,6 +103,12 @@ export function RecommendationCard({ card, onAskAi }: Props) {
             <strong className="text-slate-900">Confidence basis: </strong>
             {card.confidenceReason}
           </p>
+          {card.limitations && (
+            <p>
+              <strong className="text-slate-900">Limitations: </strong>
+              {card.limitations}
+            </p>
+          )}
           <p>
             <strong className="text-slate-900">Source: </strong>
             {card.source}

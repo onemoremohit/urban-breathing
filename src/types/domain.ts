@@ -154,7 +154,9 @@ export interface AirQualityObservation {
   source: "CPCB (data.gov.in)" | "WAQI / AQICN" | "OpenAQ v3" | "Unavailable";
   sourceId: "cpcb" | "waqi" | "openaq" | "none";
   station: string;
+  stationCity?: string | null;
   stationDistanceKm?: number | null;
+  localityScope?: "within_city" | "nearest_regional" | "unavailable";
   timestamp: string | null;
   dataType: "observation" | "unavailable";
   aqi: number | null;
@@ -243,6 +245,7 @@ export interface StructuredRecommendation {
   effort: EffortLevel;
   confidence: ConfidenceLevel;
   confidenceReason: string;
+  limitations?: string;
   source: string;
   cheaperAlternative?: string;
   priority: "high" | "medium" | "low";
@@ -251,6 +254,7 @@ export interface StructuredRecommendation {
 export interface DailyPlanOutput {
   generatedAt: string;
   aiEnhanced: boolean;
+  modelUsed?: string;
   aiUnavailableReason?: string;
   greeting: string;
   dailySummary: string;

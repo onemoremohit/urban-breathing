@@ -32,6 +32,9 @@ export function buildDeterministicDailyPlan(
   const seniors = profile.members.filter(
     (m) => m.ageGroup === "senior_60_plus" || m.role === "senior_citizen"
   );
+  const isFreeBudget = profile.preferences.budget === "free_only" || profile.preferences.preferFreeOrLowCost;
+  const isMultiGenerational =
+    (workers.length > 0 ? 1 : 0) + (children.length > 0 ? 1 : 0) + (seniors.length > 0 ? 1 : 0) >= 2;
 
   // 1. Working professional commute & WFH logic
   for (const worker of workers) {
@@ -57,7 +60,9 @@ export function buildDeterministicDailyPlan(
         what: canWfh
           ? "Work from home today if duties allow, or reschedule commute outside peak morning smog."
           : mode === "two_wheeler" || mode === "walk_cycle" || mode === "auto_rickshaw"
-          ? "Avoid open-air commuting; switch to enclosed metro/bus or use a well-fitted N95/FFP2 respirator."
+          ? isFreeBudget
+            ? "Shift travel away from peak rush corridors, avoid idling junctions, and use enclosed public transit where available."
+            : "Avoid open-air commuting; switch to enclosed metro/bus or use a well-fitted N95/FFP2 respirator."
           : "Keep vehicle windows closed on recirculation mode and prefer metro/shared transit where practical.",
         how: canWfh
           ? "Coordinate a WFH day during high-pollution conditions; if travelling, leave after morning inversion lifts and wear a snug N95 mask at stations/roadsides."
@@ -65,13 +70,15 @@ export function buildDeterministicDailyPlan(
         why: `${worker.label} commutes (${worker.routine.commuteDistanceKm ?? 10} km) during peak morning buildup when ground-level particulate accumulation is high.`,
         todaysContext: contextLine,
         benefit: "Reduces direct roadside fine-particulate inhalation during daily commuting hours.",
-        cost: canWfh ? "Free" : "Low-cost",
+        cost: canWfh || isFreeBudget ? "Free" : "Low-cost",
         effort: canWfh ? "Easy" : "Moderate",
         confidence: aq.observation.dataType === "observation" ? "High" : "Medium",
         confidenceReason:
           aq.observation.dataType === "observation"
             ? `Backed by ${aq.observation.source} observation and hourly forecast.`
             : "Based on modelled forecast; live station observation was unavailable.",
+        limitations:
+          "Personal exposure reduction depends on actual traffic congestion, cabin ventilation, and mask seal; emissions reduction is tracked separately.",
         source: "AirNow / CPCB Commute Exposure Guidance",
         cheaperAlternative: "Walk away from main traffic lanes and keep existing cloth/surgical masks only as dust barrier while prioritizing N95 when available.",
         priority: "high",
@@ -98,6 +105,8 @@ export function buildDeterministicDailyPlan(
         effort: "Moderate",
         confidence: "High",
         confidenceReason: "Combines user commute schedule with winter evening dispersion patterns and current readings.",
+        limitations:
+          "Shared transit lowers per-person tailpipe emissions, though station/bus cabin air quality depends on route congestion and ventilation.",
         source: "CPCB & WRI India Urban Mobility Guidance",
         cheaperAlternative: "Share a ride with a coworker on the same corridor at zero extra cost.",
         priority: "medium",
@@ -122,6 +131,8 @@ export function buildDeterministicDailyPlan(
         effort: "Easy",
         confidence: "Medium",
         confidenceReason: "Matched to current observation and user's transport willingness.",
+        limitations:
+          "Even on moderate days, busy junctions can cause localized exposure spikes; route choice still matters.",
         source: "WRI India Transport Framework",
         priority: "low",
       });
@@ -154,6 +165,8 @@ export function buildDeterministicDailyPlan(
       effort: "Easy",
       confidence: "High",
       confidenceReason: "Grounded in pediatric air-pollution guidance (WHO / ALA) and local observation.",
+      limitations:
+        "Mask effectiveness for children depends on snug fit and comfort; minimizing time near idling vehicles remains essential.",
       source: "WHO & American Lung Association",
       cheaperAlternative: "Minimize roadside waiting time inside enclosed waiting areas at zero cost.",
       priority: isHighRiskAir ? "high" : "medium",
@@ -185,6 +198,8 @@ export function buildDeterministicDailyPlan(
       effort: "Easy",
       confidence: aq.forecast.hours.length > 0 ? "High" : "Medium",
       confidenceReason: "Combines child play schedule with live readings and hourly PM2.5 trend.",
+      limitations:
+        "Forecast curves represent regional modelled trends and may miss hyper-local street dust or leaf burning.",
       source: "AirNow Activity Guide & WHO",
       priority: isHighRiskAir ? "high" : "medium",
     });
@@ -219,6 +234,8 @@ export function buildDeterministicDailyPlan(
       effort: "Easy",
       confidence: "High",
       confidenceReason: "Winter diurnal inversion dynamics + household senior routine.",
+      limitations:
+        "General environmental guidance only; older adults with cardiac or respiratory conditions should follow their physician's activity plan.",
       source: "CPCB Winter Advisory & American Lung Association",
       priority: severity === "poor" || severity === "very_poor" || severity === "severe" ? "high" : "medium",
     });
@@ -244,6 +261,8 @@ export function buildDeterministicDailyPlan(
         effort: "Easy",
         confidence: "High",
         confidenceReason: "Matches senior indoor occupancy profile with household purifier status.",
+        limitations:
+          "HEPA filtration lowers indoor fine particles when doors/windows stay shut, but does not remove all pollutants or guarantee zero health risk.",
         source: "US EPA Guide to Air Cleaners in the Home",
         priority: "high",
       });
@@ -286,6 +305,8 @@ export function buildDeterministicDailyPlan(
       aq.forecast.hours.length > 0
         ? "Based on Open-Meteo hourly model forecast combined with current observation."
         : "Hourly forecast unavailable; conservative guidance applied.",
+    limitations:
+      "A comparatively lower-pollution window is not completely safe air; avoid opening windows if nearby construction or smoke is visible.",
     source: "US EPA Indoor Air Quality & Open-Meteo Forecast",
     priority: "medium",
   });
@@ -319,6 +340,8 @@ export function buildDeterministicDailyPlan(
     effort: "Easy",
     confidence: "High",
     confidenceReason: "Directly tailored to your household's cooking fuel and exhaust setup.",
+    limitations:
+      "Exhaust fans require a slight make-up airflow path; non-ducted recirculating hoods do not vent NO₂ outdoors.",
     source: "WHO Indoor Air Quality Guidelines & ALA",
     cheaperAlternative: "Cooking with lids on pots and opening only the kitchen window during peak smoke costs nothing.",
     priority: needsCookingCaution ? "high" : "medium",
@@ -343,14 +366,45 @@ export function buildDeterministicDailyPlan(
     why: "Reducing resuspended dust overnight keeps sleeping quarters cleaner for 7–8 continuous hours.",
     todaysContext: contextLine,
     benefit: "Supports cleaner overnight indoor air and readiness for tomorrow's morning conditions.",
-    cost: profile.indoor.filterStatus === "overdue" ? "Moderate-cost" : "Free",
+    cost: profile.indoor.filterStatus === "overdue" && !isFreeBudget ? "Moderate-cost" : "Free",
     effort: "Easy",
     confidence: "High",
     confidenceReason: "Matched to indoor purifier and filter status.",
+    limitations: "Dust wiping lowers resuspended particles but cannot remove fine outdoor smoke entering through unsealed gaps.",
     source: "US EPA Home Air Cleaner Guidance",
     cheaperAlternative: "Vacuuming the reusable outer pre-filter extends the main HEPA filter life without immediate cost.",
     priority: "medium",
   });
+
+  // 7. Coordinated Multi-Generational Household Actions
+  if (isMultiGenerational) {
+    recs.push({
+      id: "household-coordinated-errands",
+      timeBlock: "afternoon",
+      targetMemberIds: allMemberIds,
+      targetMemberLabels: allMemberLabels,
+      category: "errands",
+      title: "Coordinate errands & clean-air zoning across generations",
+      what:
+        seniors.length > 0 && workers.length > 0
+          ? "Have commuting adults batch grocery/pharmacy errands on their return trip so senior citizens avoid unnecessary outdoor trips."
+          : "Align family outdoor errands with the afternoon Clean-Air Window and keep children & seniors together in the lowest-draft indoor room.",
+      how:
+        profile.indoor.hasAirPurifier
+          ? "Concentrate afternoon family time in one closed room where your HEPA purifier runs, rather than leaving doors open across the whole flat."
+          : "Keep one interior room well-sealed and damp-mopped as a shared quiet clean-air zone during peak smog hours.",
+      why: "Multi-generational homes protect everyone best when lower-vulnerability adults absorb essential outdoor errands and indoor filtration/sealing focuses on shared spaces.",
+      todaysContext: contextLine,
+      benefit: "Minimizes cumulative outdoor exposure for children and seniors while avoiding duplicate household vehicle trips.",
+      cost: "Free",
+      effort: "Easy",
+      confidence: "High",
+      confidenceReason: "Generated specifically for multi-member household composition and schedules.",
+      limitations: "Personal exposure reduction is separate from emissions savings; errands still depend on local shop proximity.",
+      source: "UrbanBreathing Multi-Generational Household Protocol & ALA",
+      priority: severity === "poor" || severity === "very_poor" || severity === "severe" ? "high" : "medium",
+    });
+  }
 
   const morningPlan = recs.filter((r) => r.timeBlock === "morning");
   const afternoonPlan = recs.filter((r) => r.timeBlock === "afternoon");
@@ -398,7 +452,8 @@ function buildDataContextString(aq: AirQualityBundle): string {
       : "Live station observation is currently unavailable; precautionary guidance applied.";
   }
   const aqiText = obs.aqi !== null ? `${obs.aqiStandard} ${obs.aqi} (${obs.category})` : obs.category;
-  const pmText = pm25 !== null ? `PM2.5: ${pm25} µg/m³` : "PM2.5 unavailable";
+  const pmText =
+    pm25 !== null ? `PM2.5: ${pm25} ${aq.pollutants.pm25.unit}` : "PM2.5 unavailable";
   return `${obs.source} at ${obs.station}: ${aqiText}, ${pmText} (${aq.freshness}).`;
 }
 
