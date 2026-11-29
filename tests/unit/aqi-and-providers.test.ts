@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateOfficialCPCBAqi,
+  classifyCPCBCategory,
+  classifyUSAqiCategory,
+  computeCPCBSubIndex,
+  evaluateFreshness,
+} from "@/lib/engine/aqi";
+import { normalizeCPCBRecords } from "@/lib/providers/cpcb";
+import { normalizeWAQIData } from "@/lib/providers/waqi";
+import { selectBestObservation } from "@/lib/providers/air-quality-service";
+import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
+
+const delhi = CURATED_INDIAN_CITIES[0];
+
+describe("CPCB AQI Calculation & Standard Separation", () => {
+  it("computes official CPCB PM2.5 sub-index accurately", () => {
+    // 45 µg/m3 falls in 31-60 -> 51-100 => round(((100-51)/(60-31))*(45-31) + 51) = 75
+    expect(computeCPCBSubIndex("pm25", 45)).toBe(75);
+    expect(computeCPCBSubIndex("pm25", 165)).toBe(335);
+    expect(classifyCPCBCategory(335)).toBe("Very Poor");
+    expect(classifyUSAqiCategory(155)).toBe("Unhealthy (US AQI)");
+  });
+
+  it("refuses to manufacture India CPCB AQI when fewer than 3 pollutants or no PM is present", () => {
+    const tooFew = calculateOfficialCPCBAqi({
+      pm25: { value: 95, unit: "µg/m³" },
+      no2: { value: 40, unit: "µg/m³" },
+    });
+    expect(tooFew.aqi).toBeNull();
+    expect(tooFew.category).toBe("Unavailable");
+
+    const noPm = calculateOfficialCPCBAqi({
+      no2: { value: 40, unit: "µg/m³" },
+      so2: { value: 20, unit: "µg/m³" },
+      o3: { value: 55, unit: "µg/m³" },
+    });
+    expect(noPm.aqi).toBeNull();
+    expect(noPm.hasParticulateMatter).toBe(false);
+  });
+
+  it("computes overall India CPCB AQI when >=3 pollutants including PM2.5 are valid", () => {
+    const res = calculateOfficialCPCBAqi({
+      pm25: { value: 165, unit: "µg/m³" },
+      pm10: { value: 220, unit: "µg/m³" },
+      no2: { value: 60, unit: "µg/m³" },
+    });
+    expect(res.aqi).toBe(335);
+    expect(res.category).toBe("Very Poor");
+    expect(res.dominantPollutant).toBe("PM2.5");
+  });
+});
+
+describe("Freshness Detection & Missing Values", () => {
+  it("classifies fresh, aging, stale, and unavailable timestamps accurately", () => {
+    const now = new Date("2026-11-26T12:00:00Z");
+    expect(evaluateFreshness("2026-11-26T11:00:00Z", now).freshness).toBe("fresh");
+    expect(evaluateFreshness("2026-11-26T06:00:00Z", now).freshness).toBe("aging");
+    expect(evaluateFreshness("2026-11-25T10:00:00Z", now).freshness).toBe("stale");
+    expect(evaluateFreshness(null, now).freshness).toBe("unavailable");
+  });
+});
+
+describe("Provider Normalization & Priority Selection", () => {
+  it("normalizes CPCB records preserving missing readings as null", () => {
+    const res = normalizeCPCBRecords(
+      [
+        {
+          station: "Anand Vihar, Delhi - DPCC",
+          latitude: "28.6468",
+          longitude: "77.3160",
+          pollutant_id: "PM2.5",
+          pollutant_avg: "160",
+          last_update: "26-11-2026 10:00:00",
+        },
+        {
+          station: "Anand Vihar, Delhi - DPCC",
+          latitude: "28.6468",
+          longitude: "77.3160",
+          pollutant_id: "PM10",
+          pollutant_avg: "280",
+          last_update: "26-11-2026 10:00:00",
+        },
+        {
+          station: "Anand Vihar, Delhi - DPCC",
+          latitude: "28.6468",
+          longitude: "77.3160",
+          pollutant_id: "NO2",
+          pollutant_avg: "NA",
+          last_update: "26-11-2026 10:00:00",
+        },
+      ],
+      delhi
+    );
+
+    expect(res.observation?.source).toBe("CPCB (data.gov.in)");
+    expect(res.pollutants?.pm25?.value).toBe(160);
+    expect(res.pollutants?.no2?.value).toBeNull();
+    // Only 2 valid pollutants (NO2 is NA), so AQI is NOT fabricated!
+    expect(res.observation?.aqi).toBeNull();
+    expect(res.observation?.aqiStandard).toBe("Raw Pollutants Only");
+  });
+
+  it("normalizes WAQI data strictly as US EPA scale without mislabelling as CPCB", () => {
+    const res = normalizeWAQIData(
+      {
+        aqi: 215,
+        dominentpol: "pm25",
+        city: { name: "Mandir Marg, Delhi", geo: [28.636, 77.201] },
+        iaqi: { pm25: { v: 215 }, pm10: { v: 140 } },
+        time: { iso: new Date().toISOString() },
+      },
+      delhi
+    );
+    expect(res.observation?.aqiStandard).toBe("US EPA");
+    expect(res.pollutants?.pm25?.unit).toBe("US AQI sub-index");
+  });
+
+  it("selects fresh provider over stale provider even if lower priority", () => {
+    const staleCpcb = {
+      observation: {
+        source: "CPCB (data.gov.in)" as const,
+        sourceId: "cpcb" as const,
+        station: "Old Station",
+        timestamp: new Date(Date.now() - 24 * 3600000).toISOString(),
+        dataType: "observation" as const,
+        aqi: 200,
+        aqiStandard: "India CPCB" as const,
+        category: "Moderate",
+        dominantPollutant: "PM2.5",
+      },
+      pollutants: null,
+      diagnostic: { provider: "CPCB", configured: true, status: "ok" as const, message: "" },
+    };
+    const freshWaqi = {
+      observation: {
+        source: "WAQI / AQICN" as const,
+        sourceId: "waqi" as const,
+        station: "Fresh Station",
+        timestamp: new Date(Date.now() - 15 * 60000).toISOString(),
+        dataType: "observation" as const,
+        aqi: 180,
+        aqiStandard: "US EPA" as const,
+        category: "Unhealthy (US AQI)",
+        dominantPollutant: "PM2.5",
+      },
+      pollutants: null,
+      diagnostic: { provider: "WAQI", configured: true, status: "ok" as const, message: "" },
+    };
+
+    const chosen = selectBestObservation([staleCpcb, freshWaqi]);
+    expect(chosen?.observation?.station).toBe("Fresh Station");
+  });
+});
