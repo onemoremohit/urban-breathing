@@ -101,6 +101,46 @@ describe("Provider Normalization & Priority Selection", () => {
     expect(res.observation?.aqiStandard).toBe("Raw Pollutants Only");
   });
 
+  it("normalizes live CPCB avg_value sub-index fields and computes official India CPCB AQI when >=3 pollutants incl PM", () => {
+    const res = normalizeCPCBRecords(
+      [
+        {
+          station: "Burari, Delhi-DPCC",
+          latitude: "28.769667",
+          longitude: "77.206805",
+          pollutant_id: "PM2.5",
+          min_value: "240",
+          max_value: "330",
+          avg_value: "302",
+          last_update: "29-11-2026 12:00:00",
+        },
+        {
+          station: "Burari, Delhi-DPCC",
+          latitude: "28.769667",
+          longitude: "77.206805",
+          pollutant_id: "PM10",
+          avg_value: "213",
+          last_update: "29-11-2026 12:00:00",
+        },
+        {
+          station: "Burari, Delhi-DPCC",
+          latitude: "28.769667",
+          longitude: "77.206805",
+          pollutant_id: "NO2",
+          avg_value: "80",
+          last_update: "29-11-2026 12:00:00",
+        },
+      ],
+      delhi
+    );
+
+    expect(res.observation?.aqi).toBe(302);
+    expect(res.observation?.aqiStandard).toBe("India CPCB");
+    expect(res.observation?.category).toBe("Very Poor");
+    expect(res.observation?.dominantPollutant).toBe("PM2.5");
+    expect(res.pollutants?.pm25?.unit).toBe("CPCB Sub-Index");
+  });
+
   it("normalizes WAQI data strictly as US EPA scale without mislabelling as CPCB", () => {
     const res = normalizeWAQIData(
       {

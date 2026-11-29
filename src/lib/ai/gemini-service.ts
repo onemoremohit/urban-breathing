@@ -10,7 +10,8 @@ import { AI_SYSTEM_SAFETY_RULES, enforceSafetyLanguage } from "@/lib/engine/safe
 import { AUTHORITATIVE_SOURCES } from "@/lib/knowledge/sources";
 import { logServerEvent } from "@/lib/providers/http";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const FALLBACK_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-3-flash-preview"];
 
 export const GeminiPlanRefinementSchema = z.object({
   greeting: z.string().min(5).max(400),
@@ -43,6 +44,57 @@ function getClient(): GoogleGenAI | null {
   return new GoogleGenAI({ apiKey });
 }
 
+function isTransientCapacityError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("503") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("TIMEOUT")
+  );
+}
+
+async function generateWithModelFallback(
+  client: GoogleGenAI,
+  contents: string,
+  config: { responseMimeType?: string; temperature?: number }
+): Promise<{ text: string; modelUsed: string; primaryModelNote?: string }> {
+  const primary = getConfiguredGeminiModel();
+  const candidates = [primary, ...FALLBACK_GEMINI_MODELS.filter((m) => m !== primary)];
+  let primaryErrorMsg: string | undefined;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    try {
+      const response = await Promise.race([
+        client.models.generateContent({ model, contents, config }),
+        new Promise<never>((_, rej) =>
+          setTimeout(() => rej(new Error(`TIMEOUT_12S on ${model}`)), 12000)
+        ),
+      ]);
+      const text = response.text?.trim() ?? "";
+      if (!text) throw new Error(`Empty response from ${model}`);
+      return {
+        text,
+        modelUsed: model,
+        primaryModelNote: i > 0 ? primaryErrorMsg : undefined,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (i === 0) {
+        primaryErrorMsg = `${primary} returned transient error (${msg})`;
+      }
+      if (i < candidates.length - 1 && isTransientCapacityError(err)) {
+        logServerEvent("warn", "gemini_model_fallback", { primary, next: candidates[i + 1] });
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error(primaryErrorMsg || "All Gemini models failed");
+}
+
 /**
  * Enhances the deterministic plan's wording, reasoning, and practical steps using Gemini,
  * while strictly validating the JSON schema and never letting AI alter safety thresholds
@@ -64,7 +116,6 @@ export async function enhanceDailyPlanWithGemini(
   }
 
   try {
-    const model = getConfiguredGeminiModel();
     const allCards = [
       ...deterministicPlan.morningPlan,
       ...deterministicPlan.afternoonPlan,
@@ -126,16 +177,11 @@ Only refine the wording of existing card IDs provided below; do not invent new m
 Context JSON:
 ${JSON.stringify(compactContext)}`;
 
-    const response = await client.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        temperature: 0.3,
-      },
+    const { text: rawText } = await generateWithModelFallback(client, prompt, {
+      responseMimeType: "application/json",
+      temperature: 0.3,
     });
 
-    const rawText = response.text?.trim() ?? "";
     const parsedJson = extractAndParseJson(rawText);
     const validated = GeminiPlanRefinementSchema.safeParse(parsedJson);
 
@@ -212,7 +258,6 @@ export async function askUrbanBreathingAssistant(params: {
   }
 
   try {
-    const model = getConfiguredGeminiModel();
     const knowledgeSummary = AUTHORITATIVE_SOURCES.map(
       (s) => `- ${s.organization}: ${s.title} (${s.url}) — ${s.summary}`
     ).join("\n");
@@ -252,21 +297,17 @@ Structure your reply clearly with:
 
     const fullPrompt = `${systemContext}\n\nRecent Conversation:\n${recentHistory}\n\nUser Question: ${params.question}`;
 
-    const response = await client.models.generateContent({
-      model,
-      contents: fullPrompt,
-      config: { temperature: 0.35 },
-    });
-
-    const text = response.text?.trim();
-    if (!text) {
-      throw new Error("Empty Gemini response");
-    }
+    const { text, modelUsed, primaryModelNote } = await generateWithModelFallback(
+      client,
+      fullPrompt,
+      { temperature: 0.35 }
+    );
 
     return {
       answer: enforceSafetyLanguage(text),
       aiEnhanced: true,
-      modelUsed: model,
+      modelUsed,
+      ...(primaryModelNote ? { errorReason: primaryModelNote } : {}),
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Gemini error";
@@ -291,7 +332,7 @@ function buildDeterministicAssistantFallback(
   const bestWin = aq.cleanAirWindows.find((w) => w.purpose !== "avoid");
   const dataSummary =
     obs.dataType === "observation"
-      ? `${obs.source} (${obs.station}) reports ${obs.aqi !== null ? `${obs.aqi} ${obs.aqiStandard}` : "raw pollutant readings"}${pm25 !== null ? `, PM2.5: ${pm25} µg/m³` : ""}.`
+      ? `${obs.source} (${obs.station}) reports ${obs.aqi !== null ? `${obs.aqi} ${obs.aqiStandard}` : "raw pollutant readings"}${pm25 !== null ? `, PM2.5: ${pm25} ${aq.pollutants.pm25.unit}` : ""}.`
       : `Live station observation is currently unavailable for ${profile.location.city}; forecast guidance is active.`;
 
   if (lang === "hi") {

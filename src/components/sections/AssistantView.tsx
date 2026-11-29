@@ -8,6 +8,7 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   aiEnhanced?: boolean;
+  modelUsed?: string;
 }
 
 const SUGGESTED_EN = [
@@ -70,10 +71,16 @@ export function AssistantView() {
       const data = (await res.json()) as {
         answer: string;
         aiEnhanced: boolean;
+        modelUsed?: string;
       };
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: data.answer, aiEnhanced: data.aiEnhanced },
+        {
+          role: "assistant",
+          text: data.answer,
+          aiEnhanced: data.aiEnhanced,
+          modelUsed: data.modelUsed,
+        },
       ]);
     } catch {
       setMessages((prev) => [
@@ -171,7 +178,12 @@ export function AssistantView() {
                   ) : (
                     <>
                       <Sparkles className="h-3 w-3 text-teal-700" />
-                      UrbanBreathing AI {m.aiEnhanced ? "(Gemini)" : "(Deterministic Fallback)"}
+                      UrbanBreathing AI{" "}
+                      {m.aiEnhanced
+                        ? m.modelUsed
+                          ? `(Gemini • ${m.modelUsed})`
+                          : "(Gemini)"
+                        : "(Deterministic Fallback)"}
                     </>
                   )}
                 </div>

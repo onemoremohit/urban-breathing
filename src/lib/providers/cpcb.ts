@@ -5,9 +5,15 @@ import type {
   PollutantMap,
   ProviderDiagnostic,
 } from "@/types/domain";
-import { calculateOfficialCPCBAqi } from "@/lib/engine/aqi";
+import { classifyCPCBCategory, formatPollutantLabel } from "@/lib/engine/aqi";
 import { fetchJsonWithTimeout, haversineDistanceKm, logServerEvent } from "@/lib/providers/http";
 
+/**
+ * Live data.gov.in resource 3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69
+ * ("Real time Air Quality Index from various locations")
+ * returns `min_value`, `max_value`, `avg_value` (which are CPCB AQI sub-indices 0–500).
+ * We also accept `pollutant_min`/`pollutant_max`/`pollutant_avg` defensively.
+ */
 const CPCBRecordSchema = z.object({
   country: z.string().optional(),
   state: z.string().optional(),
@@ -17,6 +23,9 @@ const CPCBRecordSchema = z.object({
   latitude: z.union([z.string(), z.number()]).optional(),
   longitude: z.union([z.string(), z.number()]).optional(),
   pollutant_id: z.string().optional(),
+  min_value: z.union([z.string(), z.number(), z.null()]).optional(),
+  max_value: z.union([z.string(), z.number(), z.null()]).optional(),
+  avg_value: z.union([z.string(), z.number(), z.null()]).optional(),
   pollutant_min: z.union([z.string(), z.number(), z.null()]).optional(),
   pollutant_max: z.union([z.string(), z.number(), z.null()]).optional(),
   pollutant_avg: z.union([z.string(), z.number(), z.null()]).optional(),
@@ -57,10 +66,10 @@ export class CPCBProvider {
       const url = new URL(CPCB_RESOURCE_URL);
       url.searchParams.set("api-key", apiKey);
       url.searchParams.set("format", "json");
-      url.searchParams.set("limit", "100");
+      url.searchParams.set("limit", "400");
       url.searchParams.set("filters[city]", location.city);
 
-      const raw = await fetchJsonWithTimeout<unknown>(url.toString(), { timeoutMs: 8000, retries: 1 });
+      const raw = await fetchJsonWithTimeout<unknown>(url.toString(), { timeoutMs: 10000, retries: 1 });
       const parsed = CPCBResponseSchema.safeParse(raw);
       if (!parsed.success || !parsed.data.records || parsed.data.records.length === 0) {
         return {
@@ -97,7 +106,6 @@ export function normalizeCPCBRecords(
   records: z.infer<typeof CPCBRecordSchema>[],
   location: LocationProfile
 ): ProviderFetchResult {
-  // Group records by station and pick the closest station with valid coordinates & freshest timestamp
   const byStation = new Map<string, z.infer<typeof CPCBRecordSchema>[]>();
   for (const r of records) {
     const st = r.station?.trim();
@@ -119,8 +127,16 @@ export function normalizeCPCBRecords(
       !Number.isNaN(lat) && !Number.isNaN(lon)
         ? haversineDistanceKm(location.latitude, location.longitude, lat, lon)
         : null;
-    const validReadings = recs.filter((r) => parseNumber(r.pollutant_avg) !== null).length;
-    const score = validReadings * 10 - (dist ?? 20);
+
+    const validRecs = recs.filter((r) => parseNumber(r.avg_value ?? r.pollutant_avg) !== null);
+    const hasPm = validRecs.some((r) => {
+      const id = (r.pollutant_id ?? "").toUpperCase();
+      return id === "PM2.5" || id === "PM25" || id === "PM10";
+    });
+    const meetsAqiCriteria = validRecs.length >= 3 && hasPm;
+
+    // Prefer stations that satisfy official CPCB AQI criteria (>=3 pollutants + PM2.5/PM10), then closest distance
+    const score = (meetsAqiCriteria ? 1000 : 0) + validRecs.length * 15 - (dist ?? 25);
     if (score > bestScore) {
       bestScore = score;
       bestStationName = stationName;
@@ -143,35 +159,59 @@ export function normalizeCPCBRecords(
   }
 
   const pollutants: Partial<PollutantMap> = {};
+  const validSubIndices: Array<{ key: string; subIndex: number }> = [];
   let latestTimestamp: string | null = null;
 
   for (const rec of bestRecords) {
-    const val = parseNumber(rec.pollutant_avg);
+    const val = parseNumber(rec.avg_value ?? rec.pollutant_avg);
     const id = (rec.pollutant_id ?? "").toUpperCase();
     const ts = parseCPCBTimestamp(rec.last_update);
     if (ts && (!latestTimestamp || ts > latestTimestamp)) {
       latestTimestamp = ts;
     }
 
-    if (id === "PM2.5" || id === "PM25") {
-      pollutants.pm25 = { value: val, unit: "µg/m³", averagingPeriod: "24h/station" };
-    } else if (id === "PM10") {
-      pollutants.pm10 = { value: val, unit: "µg/m³", averagingPeriod: "24h/station" };
-    } else if (id === "NO2") {
-      pollutants.no2 = { value: val, unit: "µg/m³", averagingPeriod: "24h/station" };
-    } else if (id === "SO2") {
-      pollutants.so2 = { value: val, unit: "µg/m³", averagingPeriod: "24h/station" };
-    } else if (id === "CO") {
-      // CPCB data.gov.in reports CO sub-index or mg/m³; preserve unit transparently
-      pollutants.co = { value: val, unit: "mg/m³", averagingPeriod: "8h/station" };
-    } else if (id === "OZONE" || id === "O3") {
-      pollutants.o3 = { value: val, unit: "µg/m³", averagingPeriod: "8h/station" };
-    } else if (id === "NH3") {
-      pollutants.nh3 = { value: val, unit: "µg/m³", averagingPeriod: "24h/station" };
+    const mappedKey =
+      id === "PM2.5" || id === "PM25"
+        ? "pm25"
+        : id === "PM10"
+        ? "pm10"
+        : id === "NO2"
+        ? "no2"
+        : id === "SO2"
+        ? "so2"
+        : id === "CO"
+        ? "co"
+        : id === "OZONE" || id === "O3"
+        ? "o3"
+        : id === "NH3"
+        ? "nh3"
+        : null;
+
+    if (!mappedKey) continue;
+
+    // data.gov.in 3b01bcb8 reports CPCB AQI sub-index values (0–500 scale) in avg_value
+    pollutants[mappedKey] = {
+      value: val,
+      unit: "CPCB Sub-Index",
+      averagingPeriod: mappedKey === "co" || mappedKey === "o3" ? "8h sub-index" : "24h sub-index",
+      subIndex: val,
+    };
+
+    if (val !== null) {
+      validSubIndices.push({ key: mappedKey, subIndex: Math.round(val) });
     }
   }
 
-  const cpcbCalc = calculateOfficialCPCBAqi(pollutants);
+  const hasParticulate =
+    (pollutants.pm25?.value !== null && pollutants.pm25?.value !== undefined) ||
+    (pollutants.pm10?.value !== null && pollutants.pm10?.value !== undefined);
+
+  const canComputeOfficialAqi = validSubIndices.length >= 3 && hasParticulate;
+  validSubIndices.sort((a, b) => b.subIndex - a.subIndex);
+
+  const officialAqi = canComputeOfficialAqi ? validSubIndices[0].subIndex : null;
+  const dominantPollutant =
+    validSubIndices.length > 0 ? formatPollutantLabel(validSubIndices[0].key) : null;
 
   return {
     observation: {
@@ -181,24 +221,29 @@ export function normalizeCPCBRecords(
       stationDistanceKm: bestDistance,
       timestamp: latestTimestamp,
       dataType: "observation",
-      aqi: cpcbCalc.aqi,
-      aqiStandard: cpcbCalc.aqi !== null ? "India CPCB" : "Raw Pollutants Only",
-      category: cpcbCalc.aqi !== null ? cpcbCalc.category : "Raw Concentrations Available",
-      dominantPollutant: cpcbCalc.dominantPollutant,
+      aqi: officialAqi,
+      aqiStandard: officialAqi !== null ? "India CPCB" : "Raw Pollutants Only",
+      category: officialAqi !== null ? classifyCPCBCategory(officialAqi) : "Partial Sub-Indices Only",
+      dominantPollutant,
       attribution: [
         {
           name: "Central Pollution Control Board (CPCB) via data.gov.in",
           url: "https://data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69",
         },
       ],
-      limitations: cpcbCalc.methodologyNote,
+      limitations:
+        officialAqi !== null
+          ? "Derived from CPCB data.gov.in pollutant sub-indices (avg_value on 0–500 India NAQI sub-index scale; overall AQI = max sub-index across ≥3 pollutants including PM2.5/PM10)."
+          : "Station reported fewer than 3 pollutants or lacks PM2.5/PM10; overall India CPCB AQI cannot be published under CPCB rules.",
     },
     pollutants,
     diagnostic: {
       provider: "CPCB (data.gov.in)",
       configured: true,
       status: "ok",
-      message: `Loaded station "${bestStationName}" (${cpcbCalc.validPollutantCount} valid pollutants).`,
+      message: `Loaded station "${bestStationName}" (${validSubIndices.length} valid CPCB sub-indices${
+        officialAqi !== null ? `, AQI ${officialAqi}` : ", partial data"
+      }).`,
       timestamp: latestTimestamp,
     },
   };
@@ -212,7 +257,6 @@ function parseNumber(val: string | number | null | undefined): number | null {
 
 function parseCPCBTimestamp(raw: string | undefined): string | null {
   if (!raw) return null;
-  // Format often "26-11-2026 21:00:00" (DD-MM-YYYY HH:mm:ss) or ISO
   const match = raw.trim().match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/);
   if (match) {
     const [, dd, mm, yyyy, hh, min, ss] = match;

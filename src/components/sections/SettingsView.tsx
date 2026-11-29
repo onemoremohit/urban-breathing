@@ -140,9 +140,11 @@ export function SettingsView({ onRestartOnboarding }: Props) {
                 hint: "Set CPCB_API_KEY in .env.local",
               },
               {
-                name: "WAQI / AQICN",
+                name: "WAQI / AQICN (Optional)",
                 ok: health.providers.waqi.configured,
-                hint: "Set WAQI_API_TOKEN in .env.local",
+                hint: health.providers.waqi.configured
+                  ? "WAQI_API_TOKEN configured"
+                  : "Optional extra provider (intentionally unconfigured)",
               },
               {
                 name: "OpenAQ v3",

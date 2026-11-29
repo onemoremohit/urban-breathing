@@ -11,6 +11,13 @@ const OpenAQLocationsSchema = z.object({
         id: z.number(),
         name: z.string().nullable().optional(),
         locality: z.string().nullable().optional(),
+        datetimeLast: z
+          .object({
+            utc: z.string().optional(),
+            local: z.string().optional(),
+          })
+          .nullable()
+          .optional(),
         coordinates: z
           .object({
             latitude: z.number(),
@@ -69,9 +76,10 @@ export class OpenAQProvider {
     }
 
     try {
-      const locUrl = `https://api.openaq.org/v3/locations?coordinates=${location.latitude},${location.longitude}&radius=25000&limit=5`;
+      // Request up to 100 nearby stations so active 2026 stations are not hidden behind decommissioned 2018 stations
+      const locUrl = `https://api.openaq.org/v3/locations?coordinates=${location.latitude},${location.longitude}&radius=25000&limit=100`;
       const locRaw = await fetchJsonWithTimeout<unknown>(locUrl, {
-        timeoutMs: 8000,
+        timeoutMs: 10000,
         retries: 1,
         headers: { "X-API-Key": apiKey },
       });
@@ -90,15 +98,29 @@ export class OpenAQProvider {
         };
       }
 
-      // Choose station with most sensors
-      const stations = [...locParsed.data.results].sort(
-        (a, b) => (b.sensors?.length ?? 0) - (a.sensors?.length ?? 0)
-      );
-      const station = stations[0];
+      const nowMs = Date.now();
+      const recentCutoffMs = nowMs - 72 * 3600 * 1000;
 
+      // Prioritize active stations (updated within 72h), then multi-sensor richness, then freshest datetimeLast
+      const stations = [...locParsed.data.results].sort((a, b) => {
+        const ta = a.datetimeLast?.utc ? Date.parse(a.datetimeLast.utc) : 0;
+        const tb = b.datetimeLast?.utc ? Date.parse(b.datetimeLast.utc) : 0;
+        const aRecent = ta >= recentCutoffMs ? 1 : 0;
+        const bRecent = tb >= recentCutoffMs ? 1 : 0;
+        if (bRecent !== aRecent) return bRecent - aRecent;
+
+        const aHasMulti = (a.sensors?.length ?? 0) >= 3 ? 1 : 0;
+        const bHasMulti = (b.sensors?.length ?? 0) >= 3 ? 1 : 0;
+        if (bHasMulti !== aHasMulti) return bHasMulti - aHasMulti;
+
+        if (tb !== ta) return tb - ta;
+        return (b.sensors?.length ?? 0) - (a.sensors?.length ?? 0);
+      });
+
+      const station = stations[0];
       const latestUrl = `https://api.openaq.org/v3/locations/${station.id}/latest`;
       const latestRaw = await fetchJsonWithTimeout<unknown>(latestUrl, {
-        timeoutMs: 8000,
+        timeoutMs: 10000,
         retries: 1,
         headers: { "X-API-Key": apiKey },
       });
@@ -121,6 +143,13 @@ export class OpenAQProvider {
         sensorMetaMap.set(s.id, { name: s.parameter.name.toLowerCase(), units: s.parameter.units });
       }
 
+      // Find newest reading timestamp on this station and ignore abandoned sensors >48h older
+      const timestampsMs = latestParsed.data.results
+        .map((r) => (r.datetime?.utc ? Date.parse(r.datetime.utc) : NaN))
+        .filter((n) => !Number.isNaN(n));
+      const maxTsMs = timestampsMs.length > 0 ? Math.max(...timestampsMs) : 0;
+      const sensorCutoffMs = maxTsMs > 0 ? maxTsMs - 48 * 3600 * 1000 : 0;
+
       const pollutants: Partial<PollutantMap> = {};
       let latestIso: string | null = null;
 
@@ -128,7 +157,12 @@ export class OpenAQProvider {
         if (item.sensorsId === undefined || item.value === null || item.value === undefined) continue;
         const meta = sensorMetaMap.get(item.sensorsId);
         if (!meta) continue;
+
         const ts = item.datetime?.utc ?? item.datetime?.local ?? null;
+        const tsMs = ts ? Date.parse(ts) : NaN;
+        if (!Number.isNaN(tsMs) && sensorCutoffMs > 0 && tsMs < sensorCutoffMs) {
+          continue;
+        }
         if (ts && (!latestIso || ts > latestIso)) {
           latestIso = ts;
         }
@@ -168,7 +202,7 @@ export class OpenAQProvider {
           dominantPollutant: cpcbCalc.dominantPollutant,
           attribution: [{ name: "OpenAQ v3 Community & Reference Monitors", url: "https://openaq.org/" }],
           limitations:
-            "OpenAQ aggregates global reference and low-cost monitors; verify averaging period and sensor provenance. " +
+            "OpenAQ aggregates reference and low-cost monitors; verify averaging period and sensor provenance. " +
             cpcbCalc.methodologyNote,
         },
         pollutants,
@@ -176,7 +210,7 @@ export class OpenAQProvider {
           provider: "OpenAQ v3",
           configured: true,
           status: "ok",
-          message: `Loaded OpenAQ station "${stationLabel}".`,
+          message: `Loaded active OpenAQ station "${stationLabel}" (${cpcbCalc.validPollutantCount} valid pollutants).`,
           timestamp: latestIso,
         },
       };

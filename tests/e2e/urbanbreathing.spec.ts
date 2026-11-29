@@ -4,6 +4,7 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
   test("loads home dashboard, switches personas, completes onboarding, checks calculators, and switches language", async ({
     page,
   }) => {
+    test.setTimeout(90000);
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -23,9 +24,10 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
     await page.getByRole("button", { name: "Skip Optional Step" }).click();
     await page.getByRole("button", { name: /Save & Launch My Plan/i }).click();
 
-    // 2. Navigate to Air Quality and verify forecast & glossary
+    // 2. Navigate to Air Quality and verify live CPCB observation, forecast & glossary
     await page.getByRole("button", { name: "Air Quality", exact: true }).locator("visible=true").first().click();
     await expect(page.getByText(/Live Air Quality Intelligence/i)).toBeVisible();
+    await expect(page.getByText(/India CPCB/i).first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/Plain-Language Air Glossary/i)).toBeVisible();
 
     // 3. Navigate to Indoor Air and test CADR calculator
@@ -50,6 +52,11 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
     // Switch back to English
     await page.getByRole("button", { name: /Switch language/i }).locator("visible=true").first().click();
     await expect(page.getByText("My Household & Routine Intelligence")).toBeVisible();
+
+    // 7. Test real AI Assistant conversation in the UI
+    await page.getByRole("button", { name: "AI Assistant", exact: true }).locator("visible=true").first().click();
+    await page.getByRole("button", { name: "When should I open my windows?" }).click();
+    await expect(page.getByText(/UrbanBreathing AI \(Gemini/i).first()).toBeVisible({ timeout: 45000 });
 
     expect(consoleErrors).toEqual([]);
   });

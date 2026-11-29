@@ -25,3 +25,10 @@
 - **Production Build (`npm run build`):** Passed (`next build` compiled `/` and all 5 API routes cleanly).
 - **Live Server & API Probe:** Verified HTTP 200 on `/`, `/api/health`, `/api/geocode?q=Jaipur` (Open-Meteo Geocoding returned 8 results), `/api/air-quality?city=Delhi&lat=28.6139&lon=77.2090` (Open-Meteo Forecast returned 26 hours & 2 Clean-Air Windows; station observations reported `Unavailable` transparently when keys are unset), `/api/plan` (generated personalized recommendations), and `/api/assistant` (deterministic fallback active when `GEMINI_API_KEY` unset).
 - **Playwright E2E (`npx playwright test`):** 2/2 passed (`chromium` Desktop & `mobile-chrome` Pixel 7) in 3.6s with zero console errors.
+
+## 2026-11-29 — Live API Credentials Verification & Provider Hardening
+- Verified `.env.local` keys (`GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.8-flash`, `CPCB_API_KEY`, `OPENAQ_API_KEY`) without printing or exposing any secret values; confirmed `.env.local` in `.gitignore` and zero `NEXT_PUBLIC_` secret leakage.
+- **CPCB Schema Fix (`src/lib/providers/cpcb.ts`):** Live `data.gov.in` responses return `min_value`, `max_value`, and `avg_value` (CPCB AQI sub-indices on 0–500 scale) instead of `pollutant_avg`. Updated parser, station selection (preferring ≥3 pollutants + PM2.5/PM10), and `CPCB Sub-Index` unit labeling.
+- **OpenAQ Recency Fix (`src/lib/providers/openaq.ts`):** Updated `/v3/locations` query to `limit=100`, sorted by `datetimeLast.utc` recency and multi-sensor richness, and filtered out stale (>48h older) sensor readings so active 2026 stations are selected instead of 2018 decommissioned stations.
+- **Gemini Model & Transient 503 Handling (`src/lib/ai/gemini-service.ts`):** Updated `DEFAULT_GEMINI_MODEL` to `gemini-3.8-flash` and added bounded transient fallback (`503`/`429`/timeout) to `gemini-2.5-flash` / `gemini-3-flash-preview` while transparently reporting `modelUsed` and any primary model transient error.
+- Created `API_VERIFICATION_REPORT.md` documenting live responses, freshness, and limitations.
