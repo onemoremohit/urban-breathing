@@ -36,10 +36,12 @@ test.describe("UrbanBreathing End-to-End Verification", () => {
     await page.getByRole("button", { name: "Skip Optional Step" }).click();
     await page.getByRole("button", { name: /Save & Launch My Plan/i }).click();
 
-    // 2. Navigate to Air Quality and verify live CPCB observation, forecast & glossary
+    // 2. Navigate to Air Quality and verify live observation provenance, forecast & glossary
     await page.getByRole("button", { name: "Air Quality", exact: true }).locator("visible=true").first().click();
     await expect(page.getByText(/Live Air Quality Intelligence/i)).toBeVisible();
-    await expect(page.getByText(/India CPCB/i).first()).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.getByText(/Official CPCB Station AQI|CPCB-Methodology AQI|Raw OpenAQ Concentrations/i).first()
+    ).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/Plain-Language Air Glossary/i)).toBeVisible();
 
     // 3. Navigate to Indoor Air and test CADR calculator

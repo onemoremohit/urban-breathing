@@ -120,7 +120,19 @@ export interface HouseholdProfile {
 // Air Quality Domain Types
 // ==========================================
 
-export type AQIStandard = "India CPCB" | "US EPA" | "European EAQI" | "Raw Pollutants Only";
+export type AQIStandard =
+  | "India CPCB"
+  | "CPCB-Methodology (OpenAQ 24h/8h)"
+  | "US EPA"
+  | "European EAQI"
+  | "Raw Pollutants Only";
+
+export type ProvenanceType =
+  | "official_cpcb_station"
+  | "cpcb_methodology_openaq"
+  | "raw_openaq_concentrations"
+  | "us_epa_station"
+  | "unavailable";
 
 export type CPCBCategory =
   | "Good"
@@ -137,6 +149,8 @@ export interface PollutantReading {
   value: number | null;
   unit: string;
   averagingPeriod?: string;
+  sampleCount?: number;
+  windowHours?: number;
   subIndex?: number | null;
 }
 
@@ -153,6 +167,7 @@ export interface PollutantMap {
 export interface AirQualityObservation {
   source: "CPCB (data.gov.in)" | "WAQI / AQICN" | "OpenAQ v3" | "Unavailable";
   sourceId: "cpcb" | "waqi" | "openaq" | "none";
+  provenanceType?: ProvenanceType;
   station: string;
   stationCity?: string | null;
   stationDistanceKm?: number | null;

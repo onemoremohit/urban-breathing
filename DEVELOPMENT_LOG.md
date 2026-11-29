@@ -51,3 +51,16 @@
 - **Gemini Production Strategy (Task 2):** Re-verified `gemini-3.5-flash-lite` (`982 ms`, `"OK"`) vs `gemini-3.8-flash` (`6s` timeout). Updated `DEFAULT_GEMINI_MODEL` in `src/lib/ai/gemini-service.ts`, `.env.example`, and `.env.local` to `gemini-3.5-flash-lite` with fast `4.5s` cap on non-default overrides and deterministic fallback.
 - **Public API Protection (Task 3):** Created `src/lib/security/rate-limit.ts` (per-IP fixed-window limiter + payload size guard) and `redactSecrets()` in `src/lib/providers/http.ts`. Hardened `/api/assistant`, `/api/plan`, `/api/air-quality`, and `/api/geocode` with HTTP `413` / `429` / `400` / safe `500` handling.
 - **Vercel Release Package (Tasks 4 & 6):** Created `VERCEL_DEPLOYMENT_GUIDE.md`, `PRODUCTION_CHECKLIST.md`, `RELEASE_NOTES.md`, and `scripts/verify-hosted.mjs` ready for Preview URL verification once deployed by the user.
+
+## 2026-11-29 — Phase 16 Task 5: Live Hosted Verification (`https://urban-breathing.vercel.app`)
+- Verified live hosted endpoints (`GET /`, `/api/health`, `/api/geocode`, `/api/air-quality` for Delhi/Bengaluru/Jaipur, `POST /api/plan`, `POST /api/assistant` in English and Hindi).
+- Confirmed Gemini `gemini-3.5-flash-lite` handled all hosted `/api/plan` and `/api/assistant` requests cleanly (`aiEnhanced: true`).
+- Confirmed graceful fallback on Vercel when `api.data.gov.in` failed from Vercel's runtime (`CPCB request failed: fetch failed`): `AirQualityService` automatically served fresh in-city DPCC/KSPCB/RSPCB station data via `OpenAQ v3` (`Mandir Marg, New Delhi - DPCC`, `City Railway Station, Bengaluru - KSPCB`, `Police Commissionerate, Jaipur - RSPCB`) alongside Open-Meteo forecasts.
+- Ran Playwright E2E (`PLAYWRIGHT_BASE_URL=https://urban-breathing.vercel.app npx playwright test`): **2/2 passed** (`chromium` Desktop `5.9s`, `mobile-chrome` Pixel 7 `5.4s`, total `6.9s`, zero console errors).
+- Created `HOSTED_TEST_REPORT.md` and updated `PRODUCTION_CHECKLIST.md`.
+
+## 2026-11-29 — Production Data-Provenance Audit
+- Audited `https://urban-breathing.vercel.app` fallback behavior: identified that `OpenAQProvider` previously computed `"India CPCB"` AQI from single-point `/latest` readings (`69 µg/m³` -> `128 Moderate`) and `ppb` gas units instead of CPCB's 24h (`>=16h`) / 8h (`>=6h`) rules.
+- Updated `src/lib/engine/aqi.ts` (`calculateOfficialCPCBAqi` with `requireAveragingValidation` & strict `µg/m³`/`mg/m³` unit checks) and `src/lib/providers/openaq.ts` (`aggregateOpenAQStationForCPCB` fetching `/v3/sensors/{id}/hours` for active deduplicated sensors).
+- Added `ProvenanceType` & `ProvenanceBadge` (`Official CPCB Station AQI`, `CPCB-Methodology AQI (from OpenAQ 24h/8h)`, `Raw OpenAQ Concentrations (No CPCB AQI)`, `US EPA Station AQI`, `Station Reading Unavailable`) plus per-pollutant `averagingPeriod` labels in `HomeDashboard.tsx` and `AirQualityView.tsx`.
+- Verified `25/25` Vitest tests, `typecheck`, `lint`, `build`, Playwright E2E (`2/2`), and live OpenAQ 24h/8h fallback (`Mandir Marg`: `23/24h` PM2.5 `131.4 µg/m³` -> `309 Very Poor` under `CPCB-Methodology (OpenAQ 24h/8h)`). Documented findings & `bom1` Preview test steps in `PRODUCTION_DATA_PROVENANCE_AUDIT.md`.

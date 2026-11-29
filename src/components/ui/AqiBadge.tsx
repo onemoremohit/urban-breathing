@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { DataFreshness } from "@/types/domain";
+import type { DataFreshness, ProvenanceType } from "@/types/domain";
 
 export function AqiStatusBadge({
   category,
@@ -15,12 +15,44 @@ export function AqiStatusBadge({
   const style = getCategoryStyle(category);
   return (
     <span
-      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${style}`}
+      className={`inline-flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${style}`}
     >
       <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
       <span>{aqi !== null ? `${aqi} (${standard})` : standard}</span>
       <span>•</span>
       <span>{category}</span>
+    </span>
+  );
+}
+
+export function ProvenanceBadge({ provenanceType }: { provenanceType?: ProvenanceType }) {
+  if (!provenanceType) return null;
+  const map: Record<ProvenanceType, { label: string; cls: string }> = {
+    official_cpcb_station: {
+      label: "Official CPCB Station AQI",
+      cls: "bg-teal-50 text-teal-900 border-teal-200",
+    },
+    cpcb_methodology_openaq: {
+      label: "CPCB-Methodology AQI (from OpenAQ 24h/8h)",
+      cls: "bg-sky-50 text-sky-900 border-sky-200",
+    },
+    raw_openaq_concentrations: {
+      label: "Raw OpenAQ Concentrations (No CPCB AQI)",
+      cls: "bg-slate-100 text-slate-800 border-slate-300",
+    },
+    us_epa_station: {
+      label: "US EPA Station AQI",
+      cls: "bg-indigo-50 text-indigo-900 border-indigo-200",
+    },
+    unavailable: {
+      label: "Station Reading Unavailable",
+      cls: "bg-amber-50 text-amber-900 border-amber-200",
+    },
+  };
+  const info = map[provenanceType];
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${info.cls}`}>
+      {info.label}
     </span>
   );
 }

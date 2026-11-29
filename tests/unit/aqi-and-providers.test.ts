@@ -7,7 +7,10 @@ import {
   evaluateFreshness,
 } from "@/lib/engine/aqi";
 import { normalizeCPCBRecords } from "@/lib/providers/cpcb";
-import { selectRelevantOpenAQStation } from "@/lib/providers/openaq";
+import {
+  aggregateOpenAQStationForCPCB,
+  selectRelevantOpenAQStation,
+} from "@/lib/providers/openaq";
 import { normalizeWAQIData } from "@/lib/providers/waqi";
 import { selectBestObservation } from "@/lib/providers/air-quality-service";
 import { CURATED_INDIAN_CITIES } from "@/lib/personas/presets";
@@ -230,6 +233,46 @@ describe("Provider Normalization & Priority Selection", () => {
     expect(mixed?.station.id).toBe(3);
     expect(mixed?.localityScope).toBe("within_city");
     expect(mixed?.distanceKm).toBeLessThan(12);
+  });
+
+  it("enforces CPCB 24h (>=16h), 8h (>=6h), and unit rules when aggregating OpenAQ measurements", () => {
+    const refIso = "2026-11-29T14:00:00Z";
+    const refMs = Date.parse(refIso);
+    const makeHours = (count: number, val: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        value: val,
+        timestampUtc: new Date(refMs - i * 3600 * 1000).toISOString(),
+        flagged: false,
+      }));
+
+    // 1. Insufficient (<16h) PM2.5 + ppb gases -> MUST NOT produce CPCB AQI
+    const insufficient = aggregateOpenAQStationForCPCB(
+      [
+        { parameter: "pm25", units: "µg/m³", latestValue: 130, latestTimestamp: refIso, hourlyMeasurements: makeHours(15, 130) },
+        { parameter: "pm10", units: "µg/m³", latestValue: 180, latestTimestamp: refIso, hourlyMeasurements: makeHours(20, 180) },
+        { parameter: "o3", units: "µg/m³", latestValue: 40, latestTimestamp: refIso, hourlyMeasurements: makeHours(8, 40) },
+        { parameter: "no2", units: "ppb", latestValue: 50, latestTimestamp: refIso, hourlyMeasurements: makeHours(22, 50) },
+      ],
+      refIso
+    );
+    expect(insufficient.sufficientForCpcb).toBe(false);
+    expect(calculateOfficialCPCBAqi(insufficient.pollutants, { requireAveragingValidation: true }).aqi).toBeNull();
+
+    // 2. Compliant >=16h PM2.5/PM10 (µg/m³) + >=6h O3 (µg/m³), rejecting ppb NO2 -> computes CPCB-methodology AQI
+    const compliant = aggregateOpenAQStationForCPCB(
+      [
+        { parameter: "pm25", units: "µg/m³", latestValue: 69, latestTimestamp: refIso, hourlyMeasurements: makeHours(23, 131.4) },
+        { parameter: "pm10", units: "µg/m³", latestValue: 99, latestTimestamp: refIso, hourlyMeasurements: makeHours(23, 177.7) },
+        { parameter: "o3", units: "µg/m³", latestValue: 19.6, latestTimestamp: refIso, hourlyMeasurements: makeHours(8, 23.1) },
+        { parameter: "no2", units: "ppb", latestValue: 48.9, latestTimestamp: refIso, hourlyMeasurements: makeHours(23, 73.4) },
+      ],
+      refIso
+    );
+    expect(compliant.sufficientForCpcb).toBe(true);
+    const calc = calculateOfficialCPCBAqi(compliant.pollutants, { requireAveragingValidation: true });
+    expect(calc.aqi).toBe(309);
+    expect(calc.category).toBe("Very Poor");
+    expect(calc.subIndices.no2).toBeNull(); // ppb unit excluded
   });
 
   it("normalizes WAQI data strictly as US EPA scale without mislabelling as CPCB", () => {

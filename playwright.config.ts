@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const hostedUrl = process.env.PLAYWRIGHT_BASE_URL;
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -8,7 +10,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: hostedUrl || "http://127.0.0.1:3000",
     trace: "on-first-retry",
   },
   projects: [
@@ -21,10 +23,14 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
     },
   ],
-  webServer: {
-    command: "npm run start -- -p 3000 -H 127.0.0.1",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120000,
-  },
+  ...(hostedUrl
+    ? {}
+    : {
+        webServer: {
+          command: "npm run start -- -p 3000 -H 127.0.0.1",
+          url: "http://127.0.0.1:3000",
+          reuseExistingServer: !process.env.CI,
+          timeout: 120000,
+        },
+      }),
 });
