@@ -32,10 +32,12 @@ export const GeminiPlanRefinementSchema = z.object({
 
 export type GeminiPlanRefinement = z.infer<typeof GeminiPlanRefinementSchema>;
 
+/** Returns true when a non-empty `GEMINI_API_KEY` is configured on the server. */
 export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
 }
 
+/** Returns the configured Gemini model identifier or {@link DEFAULT_GEMINI_MODEL}. */
 export function getConfiguredGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
 }
@@ -256,6 +258,10 @@ ${JSON.stringify(compactContext)}`;
   }
 }
 
+/**
+ * Answers a household air-quality question grounded in live observations and profile context,
+ * using Gemini AI with automatic safety language enforcement and deterministic fallback.
+ */
 export async function askUrbanBreathingAssistant(params: {
   question: string;
   history: Array<{ role: "user" | "assistant"; text: string }>;
@@ -374,6 +380,7 @@ function buildDeterministicAssistantFallback(
   return `**Deterministic Guidance Mode** *(Configure \`GEMINI_API_KEY\` on the server to enable full conversational Gemini AI)*\n\n**Current Context for ${profile.location.city}:** ${dataSummary}\n\n**Guidance:** ${topicTip}\n\n*Note: Environmental guidance only — consult a doctor if anyone experiences breathing discomfort.*`;
 }
 
+/** Strips optional Markdown JSON code fences and parses the resulting JSON string. */
 export function extractAndParseJson(text: string): unknown {
   const cleaned = text
     .replace(/^```json\s*/i, "")

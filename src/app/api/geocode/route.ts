@@ -5,6 +5,11 @@ import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const geocoder = new OpenMeteoProvider();
 
+/**
+ * GET /api/geocode
+ * Searches Indian cities via Open-Meteo Geocoding with curated-city fallback
+ * and per-IP rate limiting.
+ */
 export async function GET(req: NextRequest) {
   const rl = checkRateLimit(`geocode:${getClientIp(req)}`, 60, 60_000);
   if (!rl.allowed) {
